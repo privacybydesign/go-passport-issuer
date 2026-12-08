@@ -77,6 +77,8 @@ The `jwt_private_key_path` should point to a valid RSA private key in PEM format
 
 The `age` credential is optional. Without it the issuer only issues the document credential, and `/api/start-validation` reports `"age_credential_offered": false`. The credential type must have the attributes `over1` to `over99`, so its issuer key needs at least 101 bases.
 
+The issuer refuses to start when the config has a key it doesn't know (for example an entry at the wrong level), or when a credential under `credentials` is missing or doesn't have an ID of the form `scheme.issuer.credential`.
+
 ### Running the application
 
 #### Local Development (without Docker)
