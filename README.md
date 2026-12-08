@@ -72,6 +72,8 @@ It should look like this:
 ```
 The `jwt_private_key_path` should point to a valid RSA private key in PEM format, which is used to sign JWT tokens for the IRMA server.
 
+The issuer refuses to start when the config has a key it doesn't know (for example an entry at the wrong level), or when a credential under `credentials` is missing or doesn't have an ID of the form `scheme.issuer.credential`.
+
 ### Running the application
 
 #### Local Development (without Docker)
