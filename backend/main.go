@@ -1,14 +1,19 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"flag"
 	"fmt"
 	"go-passport-issuer/logging"
 	"go-passport-issuer/redis"
+	"io"
 	"log/slog"
 	"os"
+	"slices"
+	"strings"
 
 	"github.com/gmrtd/gmrtd/cms"
 )
@@ -220,14 +225,59 @@ func readConfigFile(path string) (Config, error) {
 		return Config{}, err
 	}
 
-	var config Config
-	err = json.Unmarshal(configBytes, &config)
+	return parseConfig(configBytes)
+}
 
-	if err != nil {
-		return Config{}, err
+// parseConfig decodes and checks config.json. A key the issuer doesn't know is
+// an error instead of being ignored, so an entry at the wrong level (such as a
+// credential next to "credentials" instead of inside it) stops startup. Every
+// credential must also have a full credential ID: without one the issuer
+// would start fine and only fail at the very end of a user's issuance, when
+// the IRMA server rejects the empty ID.
+func parseConfig(data []byte) (Config, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+
+	var config Config
+	if err := decoder.Decode(&config); err != nil {
+		return Config{}, fmt.Errorf("invalid config: %w", err)
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return Config{}, errors.New("invalid config: unexpected data after the config object")
+	}
+
+	if err := config.Credentials.validate(); err != nil {
+		return Config{}, fmt.Errorf("invalid config: %w", err)
 	}
 
 	return config, nil
+}
+
+// validate checks that every credential has an ID of the form
+// scheme.issuer.credential, the form the IRMA server requires.
+func (c AllCredentialConfigs) validate() error {
+	credentials := []struct {
+		key    string
+		config CredentialConfig
+	}{
+		{"passport", c.Passport},
+		{"driving_licence", c.DrivingLicence},
+		{"id_card", c.IdCard},
+		{"residence_permit", c.ResidencePermit},
+	}
+
+	for _, cred := range credentials {
+		id := cred.config.FullCredential
+		parts := strings.Split(id, ".")
+		if len(parts) != 3 || slices.Contains(parts, "") {
+			return fmt.Errorf(
+				"credentials.%s.full_credential must be a credential ID like scheme.issuer.credential, got %q",
+				cred.key, id,
+			)
+		}
+	}
+
+	return nil
 }
 
 func createTokenStorage(config *Config) (TokenStorage, error) {
