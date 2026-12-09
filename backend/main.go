@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"go-passport-issuer/logging"
+	"go-passport-issuer/openid4vci"
 	"go-passport-issuer/redis"
 	"io"
 	"log/slog"
@@ -58,7 +59,8 @@ type Config struct {
 	// rejected. When absent, derived from RegulaFaceApiUrl (set → enabled) so
 	// old configs keep their exact behaviour. See
 	// resolveFaceVerificationEnabled.
-	FaceVerificationEnabled *bool `json:"face_verification_enabled,omitempty"`
+	FaceVerificationEnabled *bool              `json:"face_verification_enabled,omitempty"`
+	OpenId4Vci              *openid4vci.Config `json:"openid4vci,omitempty"`
 }
 
 type CredentialConfig struct {
@@ -203,6 +205,7 @@ func main() {
 		drivingLicenceParser:   DrivingLicenceParserImpl{},
 		faceVerificationClient: faceVerificationClient,
 		regulaFaceApiPublicUrl: config.RegulaFaceApiPublicUrl,
+		openId4Vci:             config.OpenId4Vci,
 	}
 
 	server, err := NewServer(&serverState, config.ServerConfig)

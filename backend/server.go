@@ -16,6 +16,7 @@ import (
 	"go-passport-issuer/document/edl"
 	"go-passport-issuer/images"
 	"go-passport-issuer/models"
+	"go-passport-issuer/openid4vci"
 
 	"github.com/gmrtd/gmrtd/cms"
 	"github.com/gmrtd/gmrtd/document"
@@ -74,6 +75,8 @@ type ServerState struct {
 	// to the app by handleStartValidatePassport. Empty only when face
 	// verification is disabled for this environment.
 	regulaFaceApiPublicUrl string
+	// nil leaves the OpenID4VCI endpoints unregistered.
+	openId4Vci *openid4vci.Config
 }
 
 type SpaHandler struct {
@@ -188,6 +191,10 @@ func NewServer(state *ServerState, config ServerConfig) (*Server, error) {
 	router.HandleFunc("/.well-known/apple-app-site-association", HandleAssaRequest).Methods(http.MethodGet)
 	router.HandleFunc("/apple-app-site-association", HandleAssaRequest).Methods(http.MethodGet)
 	router.HandleFunc("/.well-known/assetlinks.json", HandleAssetLinksRequest).Methods(http.MethodGet)
+
+	if state.openId4Vci != nil {
+		openid4vci.RegisterRoutes(router, *state.openId4Vci, state.tokenStorage)
+	}
 
 	// API Documentation
 	if config.EnableApiDocs {

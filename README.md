@@ -74,6 +74,34 @@ The `jwt_private_key_path` should point to a valid RSA private key in PEM format
 
 The issuer refuses to start when the config has a key it doesn't know (for example an entry at the wrong level), or when a credential under `credentials` is missing or doesn't have an ID of the form `scheme.issuer.credential`.
 
+#### OpenID4VCI (EU Age Verification)
+
+Add an `openid4vci` block to serve `/.well-known/openid-credential-issuer` and `/.well-known/oauth-authorization-server`. Without it these routes are not registered.
+
+```json
+"openid4vci": {
+  "issuer_url": "https://passport-issuer.staging.yivi.app",
+  "batch_size": 30,
+  "credential_configurations": {
+    "proof_of_age": {
+      "format": "mso_mdoc",
+      "scope": "proof_of_age",
+      "doctype": "eu.europa.ec.av.1",
+      "cryptographic_binding_methods_supported": ["cose_key"],
+      "credential_signing_alg_values_supported": [-7],
+      "proof_types_supported": {
+        "jwt": { "proof_signing_alg_values_supported": ["ES256"] }
+      },
+      "credential_metadata": {
+        "claims": [{ "path": ["eu.europa.ec.av.1", "age_over_18"] }]
+      }
+    }
+  }
+}
+```
+
+`issuer_url` is the public https URL of this service, without a path. For `mso_mdoc`, `credential_signing_alg_values_supported` takes COSE algorithm numbers (`-7` is ES256), not names.
+
 ### Running the application
 
 #### Local Development (without Docker)
