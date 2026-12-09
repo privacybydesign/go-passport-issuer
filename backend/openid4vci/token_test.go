@@ -62,7 +62,7 @@ func storePreAuthorizedCode(t *testing.T, store Storage, code, txCode string) {
 func postToken(t *testing.T, store Storage, form url.Values) *httptest.ResponseRecorder {
 	t.Helper()
 	router := mux.NewRouter()
-	RegisterRoutes(router, testConfig(t), store)
+	RegisterRoutes(router, testConfig(t), store, nil)
 	req := httptest.NewRequest(http.MethodPost, "/openid4vci/token", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
@@ -77,7 +77,7 @@ func preAuthForm(code string) url.Values {
 	}
 }
 
-func requireTokenError(t *testing.T, rec *httptest.ResponseRecorder, code string) {
+func requireError(t *testing.T, rec *httptest.ResponseRecorder, code string) {
 	t.Helper()
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
@@ -117,20 +117,20 @@ func TestTokenPreAuthorizedCodeIsSingleUse(t *testing.T) {
 	storePreAuthorizedCode(t, store, "code-1", "")
 
 	require.Equal(t, http.StatusOK, postToken(t, store, preAuthForm("code-1")).Code)
-	requireTokenError(t, postToken(t, store, preAuthForm("code-1")), "invalid_grant")
+	requireError(t, postToken(t, store, preAuthForm("code-1")), "invalid_grant")
 }
 
 func TestTokenRejectsUnknownPreAuthorizedCode(t *testing.T) {
-	requireTokenError(t, postToken(t, newMemoryStorage(), preAuthForm("nope")), "invalid_grant")
+	requireError(t, postToken(t, newMemoryStorage(), preAuthForm("nope")), "invalid_grant")
 }
 
 func TestTokenRejectsMissingPreAuthorizedCode(t *testing.T) {
-	requireTokenError(t, postToken(t, newMemoryStorage(), preAuthForm("")), "invalid_request")
+	requireError(t, postToken(t, newMemoryStorage(), preAuthForm("")), "invalid_request")
 }
 
 func TestTokenRejectsUnsupportedGrantType(t *testing.T) {
 	form := url.Values{"grant_type": {"client_credentials"}}
-	requireTokenError(t, postToken(t, newMemoryStorage(), form), "unsupported_grant_type")
+	requireError(t, postToken(t, newMemoryStorage(), form), "unsupported_grant_type")
 }
 
 func TestTokenTxCode(t *testing.T) {
@@ -146,7 +146,7 @@ func TestTokenMissingTxCodeKeepsTheCode(t *testing.T) {
 	store := newMemoryStorage()
 	storePreAuthorizedCode(t, store, "code-1", "123456")
 
-	requireTokenError(t, postToken(t, store, preAuthForm("code-1")), "invalid_request")
+	requireError(t, postToken(t, store, preAuthForm("code-1")), "invalid_request")
 
 	form := preAuthForm("code-1")
 	form.Set("tx_code", "123456")
@@ -159,10 +159,10 @@ func TestTokenWrongTxCodeBurnsTheCode(t *testing.T) {
 
 	form := preAuthForm("code-1")
 	form.Set("tx_code", "000000")
-	requireTokenError(t, postToken(t, store, form), "invalid_grant")
+	requireError(t, postToken(t, store, form), "invalid_grant")
 
 	form.Set("tx_code", "123456")
-	requireTokenError(t, postToken(t, store, form), "invalid_grant")
+	requireError(t, postToken(t, store, form), "invalid_grant")
 }
 
 func TestTokenRejectsUnexpectedTxCode(t *testing.T) {
@@ -171,7 +171,7 @@ func TestTokenRejectsUnexpectedTxCode(t *testing.T) {
 
 	form := preAuthForm("code-1")
 	form.Set("tx_code", "123456")
-	requireTokenError(t, postToken(t, store, form), "invalid_request")
+	requireError(t, postToken(t, store, form), "invalid_request")
 }
 
 func TestAuthorizationServerAllowsAnonymousPreAuthorizedAccess(t *testing.T) {

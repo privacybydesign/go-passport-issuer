@@ -193,7 +193,8 @@ func NewServer(state *ServerState, config ServerConfig) (*Server, error) {
 	router.HandleFunc("/.well-known/assetlinks.json", HandleAssetLinksRequest).Methods(http.MethodGet)
 
 	if state.openId4Vci != nil {
-		openid4vci.RegisterRoutes(router, *state.openId4Vci, state.tokenStorage)
+		// shortcut: no minter until the proof_of_age mdoc minting lands, so the credential endpoint stays off.
+		openid4vci.RegisterRoutes(router, *state.openId4Vci, state.tokenStorage, nil)
 	}
 
 	// API Documentation

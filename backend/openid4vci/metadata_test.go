@@ -43,7 +43,7 @@ func testConfig(t *testing.T) Config {
 func get(t *testing.T, cfg Config, path string) *httptest.ResponseRecorder {
 	t.Helper()
 	router := mux.NewRouter()
-	RegisterRoutes(router, cfg, newMemoryStorage())
+	RegisterRoutes(router, cfg, newMemoryStorage(), nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 	return rec

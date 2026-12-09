@@ -27,7 +27,9 @@ const (
 	credentialPath = "/openid4vci/credential"
 )
 
-func RegisterRoutes(router *mux.Router, cfg Config, store Storage) {
+// RegisterRoutes adds the OpenID4VCI endpoints. The credential endpoint is only
+// added with a minter, so an issuer that cannot mint does not accept requests.
+func RegisterRoutes(router *mux.Router, cfg Config, store Storage, minter Minter) {
 	base := strings.TrimRight(cfg.IssuerUrl, "/")
 
 	issuer := metadata.CredentialIssuerMetadata{
@@ -66,6 +68,10 @@ func RegisterRoutes(router *mux.Router, cfg Config, store Storage) {
 	router.HandleFunc("/.well-known/openid-credential-issuer", serveJson(issuer)).Methods(http.MethodGet)
 	router.HandleFunc("/.well-known/oauth-authorization-server", serveJson(authServer)).Methods(http.MethodGet)
 	router.HandleFunc(tokenPath, handleToken(store)).Methods(http.MethodPost)
+	router.HandleFunc(noncePath, handleNonce(store)).Methods(http.MethodPost)
+	if minter != nil {
+		router.HandleFunc(credentialPath, handleCredential(base, cfg, store, minter)).Methods(http.MethodPost)
+	}
 }
 
 func serveJson(v any) http.HandlerFunc {

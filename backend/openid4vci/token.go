@@ -30,54 +30,57 @@ type preAuthorizedCode struct {
 	TxCode  string  `json:"tx_code,omitempty"`
 }
 
+const cacheControlHeader = "Cache-Control"
+const noStoreHeader = "no-store"
+
 func preAuthorizedCodeKey(code string) string { return "openid4vci:pre-authorized-code:" + code }
 func accessTokenKey(token string) string      { return "openid4vci:access-token:" + token }
 
 func handleToken(store Storage) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
-			tokenError(w, "invalid_request")
+			badRequest(w, "invalid_request")
 			return
 		}
 		// shortcut: only the pre-authorized code grant; authorization_code comes with /authorize.
 		if r.PostForm.Get("grant_type") != oauth2.GrantTypePreAuthorizedCode {
-			tokenError(w, "unsupported_grant_type")
+			badRequest(w, "unsupported_grant_type")
 			return
 		}
 		code := r.PostForm.Get("pre-authorized_code")
 		if code == "" {
-			tokenError(w, "invalid_request")
+			badRequest(w, "invalid_request")
 			return
 		}
 
 		raw, err := store.RetrieveToken(preAuthorizedCodeKey(code))
 		if err != nil {
-			tokenError(w, "invalid_grant")
+			badRequest(w, "invalid_grant")
 			return
 		}
 		var grant preAuthorizedCode
 		if err := json.Unmarshal([]byte(raw), &grant); err != nil {
 			slog.Error("invalid stored pre-authorized code", "error", err)
-			tokenError(w, "invalid_grant")
+			badRequest(w, "invalid_grant")
 			return
 		}
 
 		txCode := r.PostForm.Get("tx_code")
 		if (grant.TxCode == "") != (txCode == "") {
-			tokenError(w, "invalid_request")
+			badRequest(w, "invalid_request")
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(txCode), []byte(grant.TxCode)) != 1 {
 			// shortcut: a wrong tx_code burns the code, so guessing is impossible but a typo
 			// means a new offer; add an atomic attempt counter if users need retries.
 			_ = store.RemoveToken(preAuthorizedCodeKey(code))
-			tokenError(w, "invalid_grant")
+			badRequest(w, "invalid_grant")
 			return
 		}
 
 		// Whoever removes the code first wins; a concurrent second request fails here.
 		if err := store.RemoveToken(preAuthorizedCodeKey(code)); err != nil {
-			tokenError(w, "invalid_grant")
+			badRequest(w, "invalid_grant")
 			return
 		}
 
@@ -88,19 +91,23 @@ func handleToken(store Storage) http.HandlerFunc {
 		}
 		if err != nil {
 			slog.Error("failed to store access token", "error", err)
-			w.Header().Set("Cache-Control", "no-store")
-			writeJson(w, http.StatusInternalServerError, map[string]string{"error": "server_error"})
+			serverError(w)
 			return
 		}
 
-		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set(cacheControlHeader, noStoreHeader)
 		writeJson(w, http.StatusOK, map[string]string{"access_token": token, "token_type": "Bearer"})
 	}
 }
 
-func tokenError(w http.ResponseWriter, code string) {
-	w.Header().Set("Cache-Control", "no-store")
+func badRequest(w http.ResponseWriter, code string) {
+	w.Header().Set(cacheControlHeader, noStoreHeader)
 	writeJson(w, http.StatusBadRequest, map[string]string{"error": code})
+}
+
+func serverError(w http.ResponseWriter) {
+	w.Header().Set(cacheControlHeader, noStoreHeader)
+	writeJson(w, http.StatusInternalServerError, map[string]string{"error": "server_error"})
 }
 
 func writeJson(w http.ResponseWriter, status int, v any) {
