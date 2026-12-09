@@ -14,6 +14,7 @@ require (
 	golang.org/x/image v0.48.0
 	golang.org/x/text v0.44.0
 	pault.ag/go/cbeff v0.1.1
+	rsc.io/qr v0.2.0
 )
 
 require (

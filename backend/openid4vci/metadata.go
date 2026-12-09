@@ -20,6 +20,10 @@ type Config struct {
 	CredentialConfigurations map[string]metadata.CredentialConfiguration `json:"credential_configurations"`
 }
 
+// issuer is the Credential Issuer Identifier. Offers and metadata must use the
+// exact same string, since wallets compare them without normalising.
+func (cfg Config) issuer() string { return strings.TrimRight(cfg.IssuerUrl, "/") }
+
 const (
 	tokenPath      = "/openid4vci/token"
 	authorizePath  = "/openid4vci/authorize"
@@ -30,7 +34,7 @@ const (
 // RegisterRoutes adds the OpenID4VCI endpoints. The credential endpoint is only
 // added with a minter, so an issuer that cannot mint does not accept requests.
 func RegisterRoutes(router *mux.Router, cfg Config, store Storage, minter Minter) {
-	base := strings.TrimRight(cfg.IssuerUrl, "/")
+	base := cfg.issuer()
 
 	issuer := metadata.CredentialIssuerMetadata{
 		CredentialIssuer:                  base,

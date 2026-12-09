@@ -518,3 +518,5 @@ lukechampine.com/blake3 v1.4.1/go.mod h1:QFosUxmjB8mnrWFSNwKmvxHpfY72bmD2tQ0kBMM
 pault.ag/go/cbeff v0.1.1 h1:UmFJQnD/n4535v5ekDFIvKMbbFvhqaN7OZwziMBwbKw=
 pault.ag/go/cbeff v0.1.1/go.mod h1:iC9As0DjxtR3IiJbot7i8EM2qkZC9dwWMgXkTTExSiw=
 pault.ag/go/fasc v0.0.0-20190505145209-c337c3c0bbf0/go.mod h1:ZVD6UhO2Ww4DGiNTW0cgpFlE820wDl2aMcTlprz7V2E=
+rsc.io/qr v0.2.0 h1:6vBLea5/NRMVTz8V66gipeLycZMl/+UlFmk8DvqQ6WY=
+rsc.io/qr v0.2.0/go.mod h1:IF+uZjkb9fqyeF/4tlBoynqmQxUoPfWEKh921coOuXs=
