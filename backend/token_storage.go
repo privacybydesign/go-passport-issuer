@@ -66,7 +66,14 @@ func (s *RedisTokenStorage) RetrieveToken(sessionId string) (string, error) {
 
 func (s *RedisTokenStorage) RemoveToken(sessionId string) error {
 	ctx := context.Background()
-	return s.client.Del(ctx, createKey(s.namespace, sessionId)).Err()
+	removed, err := s.client.Del(ctx, createKey(s.namespace, sessionId)).Result()
+	if err != nil {
+		return err
+	}
+	if removed == 0 {
+		return fmt.Errorf("failed to remove token for %s, because it wasn't there", sessionId)
+	}
+	return nil
 }
 
 // ------------------------------------------------------------------------------
