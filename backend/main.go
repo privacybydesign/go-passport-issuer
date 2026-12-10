@@ -195,6 +195,10 @@ func main() {
 	}
 
 	if config.AgeVerification != nil {
+		if !faceVerification {
+			slog.Error("age verification needs face verification")
+			os.Exit(1)
+		}
 		slog.Info("Age verification enabled")
 	}
 
@@ -209,6 +213,7 @@ func main() {
 		drivingLicenceParser:   DrivingLicenceParserImpl{},
 		faceVerificationClient: faceVerificationClient,
 		regulaFaceApiPublicUrl: config.RegulaFaceApiPublicUrl,
+		ageVerification:        config.AgeVerification,
 	}
 
 	server, err := NewServer(&serverState, config.ServerConfig)
@@ -254,6 +259,11 @@ func parseConfig(data []byte) (Config, error) {
 
 	if err := config.Credentials.validate(); err != nil {
 		return Config{}, fmt.Errorf("invalid config: %w", err)
+	}
+	if config.AgeVerification != nil {
+		if err := config.AgeVerification.Validate(); err != nil {
+			return Config{}, fmt.Errorf("invalid config: %w", err)
+		}
 	}
 
 	return config, nil

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"go-passport-issuer/ageverification"
 	"go-passport-issuer/document/edl"
 	"go-passport-issuer/images"
 	"go-passport-issuer/models"
@@ -74,6 +75,7 @@ type ServerState struct {
 	// to the app by handleStartValidatePassport. Empty only when face
 	// verification is disabled for this environment.
 	regulaFaceApiPublicUrl string
+	ageVerification        *ageverification.Config
 }
 
 type SpaHandler struct {
@@ -184,6 +186,12 @@ func NewServer(state *ServerState, config ServerConfig) (*Server, error) {
 	router.HandleFunc("/api/face-capture-config", func(w http.ResponseWriter, r *http.Request) {
 		handleFaceCaptureConfig(state, w, r)
 	}).Methods(http.MethodGet)
+
+	if state.ageVerification != nil {
+		router.HandleFunc("/api/age-verification", func(w http.ResponseWriter, r *http.Request) {
+			handleAgeVerification(state, w, r)
+		}).Methods(http.MethodPost)
+	}
 
 	router.HandleFunc("/.well-known/apple-app-site-association", HandleAssaRequest).Methods(http.MethodGet)
 	router.HandleFunc("/apple-app-site-association", HandleAssaRequest).Methods(http.MethodGet)
@@ -718,6 +726,53 @@ func handleIssuePassport(state *ServerState, w http.ResponseWriter, r *http.Requ
 	}
 
 	slog.Info("Passport issued successfully", "session_id", request.SessionId)
+}
+
+func handleAgeVerification(state *ServerState, w http.ResponseWriter, r *http.Request) {
+	defer closeRequestBody(r)
+
+	const endpoint = "age-verification"
+	slog.Info("Received request", "endpoint", endpoint)
+
+	// The passport flow skips the face check when face verification is off; age mdocs never do.
+	if !state.faceVerificationEnabled() {
+		respondWithErr(w, http.StatusInternalServerError, ErrorInternal, "age verification needs face verification", nil)
+		return
+	}
+
+	doc, activeAuth, request, err := VerifyPassportRequest(r, state)
+	if err != nil {
+		respondWithErr(w, http.StatusBadRequest, "invalid request", ERR_PASSPORT_VERIFICATION, err,
+			"endpoint", endpoint, "session_id", request.SessionId)
+		return
+	}
+
+	data, err := state.converter.ToPassportData(doc, activeAuth)
+	if err != nil {
+		respondWithErr(w, http.StatusInternalServerError, ErrorInternal, ERR_ISSUANCE_CONVERT, err)
+		return
+	}
+
+	portrait, imgErr := images.RawDG2ImageBase64(doc.Mf.Lds1.Dg2)
+	if imgErr != nil {
+		slog.Warn("Failed to extract DG2 image for face matching", "error", imgErr)
+	}
+	if !verifyFaceBeforeIssuance(state, w, portrait, request.LivenessTransactionId, endpoint) {
+		return
+	}
+
+	offer, err := state.ageVerification.Order(ageverification.Over18(data.DateOfBirth, time.Now()))
+	if err != nil {
+		respondWithErr(w, http.StatusBadGateway, ErrorInternal, "age mdoc order failed", err, "session_id", request.SessionId)
+		return
+	}
+
+	removeSessionToken(state.tokenStorage, request.SessionId)
+	if err := writeJSON(w, http.StatusOK, offer); err != nil {
+		respondWithErr(w, http.StatusInternalServerError, ErrorInternal, ERR_MARSHAL, err)
+		return
+	}
+	slog.Info("Age mdocs ordered", "session_id", request.SessionId)
 }
 
 // VerifyPassportRequest decodes and validates a passport/ID-card request. It runs
