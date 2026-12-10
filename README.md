@@ -74,6 +74,8 @@ The `jwt_private_key_path` should point to a valid RSA private key in PEM format
 
 The issuer refuses to start when the config has a key it doesn't know (for example an entry at the wrong level), or when a credential under `credentials` is missing or doesn't have an ID of the form `scheme.issuer.credential`.
 
+`"age_verification": {}` turns on the age verification flow. Leave it out to keep the flow off.
+
 ### Running the application
 
 #### Local Development (without Docker)

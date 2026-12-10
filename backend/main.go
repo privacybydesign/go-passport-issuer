@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go-passport-issuer/ageverification"
 	"go-passport-issuer/logging"
 	"go-passport-issuer/redis"
 	"io"
@@ -59,6 +60,8 @@ type Config struct {
 	// old configs keep their exact behaviour. See
 	// resolveFaceVerificationEnabled.
 	FaceVerificationEnabled *bool `json:"face_verification_enabled,omitempty"`
+	// nil leaves the age verification flow off.
+	AgeVerification *ageverification.Config `json:"age_verification,omitempty"`
 }
 
 type CredentialConfig struct {
@@ -190,6 +193,10 @@ func main() {
 		}
 	} else {
 		slog.Info("Face verification disabled")
+	}
+
+	if config.AgeVerification != nil {
+		slog.Info("Age verification enabled")
 	}
 
 	serverState := ServerState{
