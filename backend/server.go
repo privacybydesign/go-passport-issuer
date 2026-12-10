@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"go-passport-issuer/ageverification"
 	"go-passport-issuer/document/edl"
 	"go-passport-issuer/images"
 	"go-passport-issuer/models"
@@ -74,6 +75,8 @@ type ServerState struct {
 	// to the app by handleStartValidatePassport. Empty only when face
 	// verification is disabled for this environment.
 	regulaFaceApiPublicUrl string
+	// nil when the age verification flow is off.
+	ageVerification *ageverification.Config
 }
 
 type SpaHandler struct {
@@ -188,6 +191,11 @@ func NewServer(state *ServerState, config ServerConfig) (*Server, error) {
 	router.HandleFunc("/.well-known/apple-app-site-association", HandleAssaRequest).Methods(http.MethodGet)
 	router.HandleFunc("/apple-app-site-association", HandleAssaRequest).Methods(http.MethodGet)
 	router.HandleFunc("/.well-known/assetlinks.json", HandleAssetLinksRequest).Methods(http.MethodGet)
+
+	if state.ageVerification != nil {
+		ageverification.RegisterRoutes(router, *state.ageVerification)
+		slog.Info("Age verification enabled")
+	}
 
 	// API Documentation
 	if config.EnableApiDocs {

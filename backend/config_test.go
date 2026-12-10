@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -94,4 +95,19 @@ func TestParseConfig_RejectsTrailingData(t *testing.T) {
 
 	_, err := parseConfig(config)
 	require.ErrorContains(t, err, "unexpected data after the config object")
+}
+
+func TestParseConfig_AgeVerificationOffByDefault(t *testing.T) {
+	config, err := parseConfig(configWithCredentials(validCredentials))
+	require.NoError(t, err)
+	require.Nil(t, config.AgeVerification)
+}
+
+func TestParseConfig_AgeVerificationOn(t *testing.T) {
+	data := []byte(strings.Replace(string(configWithCredentials(validCredentials)),
+		`"storage_type": "memory"`, `"storage_type": "memory", "age_verification": {}`, 1))
+
+	config, err := parseConfig(data)
+	require.NoError(t, err)
+	require.NotNil(t, config.AgeVerification)
 }
