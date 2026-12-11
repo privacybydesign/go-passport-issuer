@@ -1,17 +1,25 @@
 package main
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"go-passport-issuer/ageverification"
-	"go-passport-issuer/ageverification/agetest"
 	"go-passport-issuer/models"
 
 	"github.com/gmrtd/gmrtd/cms"
@@ -71,7 +79,7 @@ func startAgeVerificationServer(t *testing.T, order *orderServer, face FaceVerif
 }
 
 func startAgeVerificationServerWithValidator(t *testing.T, order *orderServer, face FaceVerificationClient, dateOfBirth time.Time, validator DocumentValidator) TokenStorage {
-	keyPath, chainPath := agetest.SigningFiles(t)
+	keyPath, chainPath := signingFiles(t)
 	ageVerification := &ageverification.Config{
 		OrderUrl:                  order.URL,
 		CredentialConfigurationId: "eu.europa.ec.eudi.age_verification_mdoc",
@@ -181,5 +189,41 @@ func TestAgeVerification_FailedChipCheckOrdersNothing(t *testing.T) {
 			mustStatus(t, resp, http.StatusBadRequest, body)
 			require.False(t, order.called)
 		})
+	}
+}
+
+// signingFiles writes a fresh P-256 key and a self-signed certificate for it.
+func signingFiles(t testing.TB) (keyPath, chainPath string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "go-passport-issuer-test"},
+		NotBefore:    time.Now().Add(-time.Minute),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+	}
+	cert, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDer, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	keyPath, chainPath = filepath.Join(dir, "signing.key"), filepath.Join(dir, "signing.pem")
+	writePem(t, keyPath, &pem.Block{Type: "PRIVATE KEY", Bytes: keyDer})
+	writePem(t, chainPath, &pem.Block{Type: "CERTIFICATE", Bytes: cert})
+	return keyPath, chainPath
+}
+
+func writePem(t testing.TB, path string, block *pem.Block) {
+	if err := os.WriteFile(path, pem.EncodeToMemory(block), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
