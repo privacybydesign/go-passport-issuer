@@ -74,17 +74,18 @@ The `jwt_private_key_path` should point to a valid RSA private key in PEM format
 
 The issuer refuses to start when the config has a key it doesn't know (for example an entry at the wrong level), or when a credential under `credentials` is missing or doesn't have an ID of the form `scheme.issuer.credential`.
 
-`age_verification` turns on the age verification flow and its `POST /api/age-verification` endpoint. Leave it out to keep the flow off. It needs face verification, and these three settings, which must match the OpenID4VCI server:
+`age_verification` turns on the age verification flow and its `POST /api/age-verification` endpoint. Leave it out to keep the flow off. It needs face verification, and the EU reference issuer ([eudi-srv-web-issuing-eudiw-py](https://github.com/eu-digital-identity-wallet/eudi-srv-web-issuing-eudiw-py)) that issues the age mdocs:
 
 ```json
 "age_verification": {
-  "order_url": "https://openid4vci-issuer.example/openid4vci/order",
-  "order_token": "the order_token of the OpenID4VCI server",
-  "credential_configuration_id": "proof_of_age"
+  "order_url": "https://eu-issuer.example/credentialOfferReq2",
+  "credential_configuration_id": "eu.europa.ec.eudi.age_verification_mdoc"
 }
 ```
 
-The endpoint takes the same request as `/api/issue-passport`, with a required `liveness_transaction_id`. After the chip check and the face check it sends `age_over_18` (computed from the chip's date of birth) to the OpenID4VCI server and returns that server's offer: `{"openid_credential_offer_uri": "...", "av_vci_uri": "..."}`.
+`/credentialOfferReq2` has no authentication: anyone who reaches it gets mdocs with any claims. Only go-passport-issuer may reach it.
+
+The endpoint takes the same request as `/api/issue-passport`, with a required `liveness_transaction_id`. After the chip check and the face check it sends `age_over_18` (computed from the chip's date of birth) to the EU issuer and returns the offer as two links, plus the one-time code the wallet asks for: `{"openid_credential_offer_uri": "openid-credential-offer://?credential_offer=...", "av_vci_uri": "av-vci://?credential_offer=...", "tx_code": "..."}`. The code is taken out of the offer in the links.
 
 ### Running the application
 
