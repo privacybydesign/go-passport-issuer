@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"go-passport-issuer/ageverification"
 	"go-passport-issuer/logging"
 	"go-passport-issuer/redis"
 	"io"
@@ -58,7 +59,8 @@ type Config struct {
 	// rejected. When absent, derived from RegulaFaceApiUrl (set → enabled) so
 	// old configs keep their exact behaviour. See
 	// resolveFaceVerificationEnabled.
-	FaceVerificationEnabled *bool `json:"face_verification_enabled,omitempty"`
+	FaceVerificationEnabled *bool                   `json:"face_verification_enabled,omitempty"`
+	AgeVerification         *ageverification.Config `json:"age_verification,omitempty"`
 }
 
 type CredentialConfig struct {
@@ -192,6 +194,14 @@ func main() {
 		slog.Info("Face verification disabled")
 	}
 
+	if config.AgeVerification != nil {
+		if !faceVerification {
+			slog.Error("age verification needs face verification")
+			os.Exit(1)
+		}
+		slog.Info("Age verification enabled")
+	}
+
 	serverState := ServerState{
 		irmaServerURL:          config.IrmaServerUrl,
 		jwtCreators:            jwtCreators,
@@ -203,6 +213,7 @@ func main() {
 		drivingLicenceParser:   DrivingLicenceParserImpl{},
 		faceVerificationClient: faceVerificationClient,
 		regulaFaceApiPublicUrl: config.RegulaFaceApiPublicUrl,
+		ageVerification:        config.AgeVerification,
 	}
 
 	server, err := NewServer(&serverState, config.ServerConfig)
@@ -248,6 +259,11 @@ func parseConfig(data []byte) (Config, error) {
 
 	if err := config.Credentials.validate(); err != nil {
 		return Config{}, fmt.Errorf("invalid config: %w", err)
+	}
+	if config.AgeVerification != nil {
+		if err := config.AgeVerification.Validate(); err != nil {
+			return Config{}, fmt.Errorf("invalid config: %w", err)
+		}
 	}
 
 	return config, nil

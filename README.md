@@ -74,6 +74,18 @@ The `jwt_private_key_path` should point to a valid RSA private key in PEM format
 
 The issuer refuses to start when the config has a key it doesn't know (for example an entry at the wrong level), or when a credential under `credentials` is missing or doesn't have an ID of the form `scheme.issuer.credential`.
 
+`age_verification` turns on the age verification flow and its `POST /api/age-verification` endpoint. Leave it out to keep the flow off. It needs face verification, and these three settings, which must match the OpenID4VCI server:
+
+```json
+"age_verification": {
+  "order_url": "https://openid4vci-issuer.example/openid4vci/order",
+  "order_token": "the order_token of the OpenID4VCI server",
+  "credential_configuration_id": "proof_of_age"
+}
+```
+
+The endpoint takes the same request as `/api/issue-passport`, with a required `liveness_transaction_id`. After the chip check and the face check it sends `age_over_18` (computed from the chip's date of birth) to the OpenID4VCI server and returns that server's offer: `{"openid_credential_offer_uri": "...", "av_vci_uri": "..."}`.
+
 ### Running the application
 
 #### Local Development (without Docker)
