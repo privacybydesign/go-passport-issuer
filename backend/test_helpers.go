@@ -49,7 +49,11 @@ func startTestServerWithConverter(t *testing.T, storage TokenStorage, converter 
 		drivingLicenceParser: fakeEDLParser{},
 		converter:            converter,
 	}
+	return startTestServerWithState(t, testState)
+}
 
+func startTestServerWithState(t *testing.T, testState *ServerState) *Server {
+	t.Helper()
 	srv, err := NewServer(testState, testConfig)
 	require.NoError(t, err)
 
