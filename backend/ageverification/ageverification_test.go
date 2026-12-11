@@ -1,14 +1,9 @@
 package ageverification
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/pem"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"go-passport-issuer/ageverification/agetest"
 
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/stretchr/testify/require"
@@ -47,7 +44,7 @@ func TestOver18_ZeroDateOfBirthIsNotAdult(t *testing.T) {
 }
 
 func validConfig(t *testing.T, url string) *Config {
-	keyPath, chainPath := signingFiles(t)
+	keyPath, chainPath := agetest.SigningFiles(t)
 	c := &Config{
 		OrderUrl:                  url,
 		CredentialConfigurationId: "eu.europa.ec.eudi.age_verification_mdoc",
@@ -150,7 +147,7 @@ func TestOrder_AnswerWithoutOfferOrTxCodeIsAnError(t *testing.T) {
 
 func TestLoad_KeyMustMatchTheCertificate(t *testing.T) {
 	c := validConfig(t, "https://issuer.example/credentialOfferReq2")
-	c.SigningKeyPath, _ = signingFiles(t)
+	c.SigningKeyPath, _ = agetest.SigningFiles(t)
 	require.ErrorContains(t, c.Load(), "certificate")
 }
 
@@ -172,41 +169,5 @@ func TestValidate(t *testing.T) {
 		c := valid
 		clear(&c)
 		require.Error(t, c.Validate())
-	}
-}
-
-// signingFiles writes a fresh P-256 key and a self-signed certificate for it.
-func signingFiles(t testing.TB) (keyPath, chainPath string) {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "go-passport-issuer-test"},
-		NotBefore:    time.Now().Add(-time.Minute),
-		NotAfter:     time.Now().Add(time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-	}
-	cert, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	keyDer, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	dir := t.TempDir()
-	keyPath, chainPath = filepath.Join(dir, "signing.key"), filepath.Join(dir, "signing.pem")
-	writePem(t, keyPath, &pem.Block{Type: "PRIVATE KEY", Bytes: keyDer})
-	writePem(t, chainPath, &pem.Block{Type: "CERTIFICATE", Bytes: cert})
-	return keyPath, chainPath
-}
-
-func writePem(t testing.TB, path string, block *pem.Block) {
-	if err := os.WriteFile(path, pem.EncodeToMemory(block), 0o600); err != nil {
-		t.Fatal(err)
 	}
 }
