@@ -1,6 +1,6 @@
 module go-passport-issuer
 
-go 1.27
+go 1.27.5
 
 require (
 	github.com/gmrtd/gmrtd v1.9.1
