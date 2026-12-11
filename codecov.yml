@@ -1,0 +1,3 @@
+ignore:
+  # Test-only helper (keys for tests); it lives outside _test.go files so two packages can share it.
+  - "backend/ageverification/agetest/**"
