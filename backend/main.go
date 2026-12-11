@@ -199,6 +199,10 @@ func main() {
 			slog.Error("age verification needs face verification")
 			os.Exit(1)
 		}
+		if err := config.AgeVerification.Load(); err != nil {
+			slog.Error("failed to load the age verification signing key", "error", err)
+			os.Exit(1)
+		}
 		slog.Info("Age verification enabled")
 	}
 

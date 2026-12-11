@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go-passport-issuer/ageverification"
+	"go-passport-issuer/ageverification/agetest"
 	"go-passport-issuer/models"
 
 	"github.com/gmrtd/gmrtd/cms"
@@ -47,7 +48,7 @@ func startOrderServer(t *testing.T) *orderServer {
 		}
 		_ = json.Unmarshal(payload, &body)
 		o.claims = body.Credentials[0].Data
-		_, _ = w.Write([]byte(`{"grants":{"urn:ietf:params:oauth:grant-type:pre-authorized_code":{"pre-authorized_code":"abc","tx_code":{"value":"12345"}}}}`))
+		_, _ = w.Write([]byte(`{"credential_offer":{"grants":{"urn:ietf:params:oauth:grant-type:pre-authorized_code":{"pre-authorized_code":"abc"}}},"tx_code":"12345"}`))
 	}))
 	t.Cleanup(o.Close)
 	return o
@@ -70,6 +71,14 @@ func startAgeVerificationServer(t *testing.T, order *orderServer, face FaceVerif
 }
 
 func startAgeVerificationServerWithValidator(t *testing.T, order *orderServer, face FaceVerificationClient, dateOfBirth time.Time, validator DocumentValidator) TokenStorage {
+	keyPath, chainPath := agetest.SigningFiles(t)
+	ageVerification := &ageverification.Config{
+		OrderUrl:                  order.URL,
+		CredentialConfigurationId: "eu.europa.ec.eudi.age_verification_mdoc",
+		SigningKeyPath:            keyPath,
+		CertificateChainPath:      chainPath,
+	}
+	require.NoError(t, ageVerification.Load())
 	storage := NewInMemoryTokenStorage()
 	startTestServerWithState(t, &ServerState{
 		tokenStorage:           storage,
@@ -77,7 +86,7 @@ func startAgeVerificationServerWithValidator(t *testing.T, order *orderServer, f
 		documentValidator:      validator,
 		converter:              fakeConverter{passportData: &models.PassportData{DocumentType: "P", DateOfBirth: dateOfBirth}},
 		faceVerificationClient: face,
-		ageVerification:        &ageverification.Config{OrderUrl: order.URL, CredentialConfigurationId: "eu.europa.ec.eudi.age_verification_mdoc"},
+		ageVerification:        ageVerification,
 	})
 	return storage
 }

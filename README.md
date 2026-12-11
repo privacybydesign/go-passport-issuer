@@ -74,18 +74,20 @@ The `jwt_private_key_path` should point to a valid RSA private key in PEM format
 
 The issuer refuses to start when the config has a key it doesn't know (for example an entry at the wrong level), or when a credential under `credentials` is missing or doesn't have an ID of the form `scheme.issuer.credential`.
 
-`age_verification` turns on the age verification flow and its `POST /api/age-verification` endpoint. Leave it out to keep the flow off. It needs face verification, and the EU reference issuer ([eudi-srv-web-issuing-eudiw-py](https://github.com/eu-digital-identity-wallet/eudi-srv-web-issuing-eudiw-py)) that issues the age mdocs:
+`age_verification` turns on the age verification flow and its `POST /api/age-verification` endpoint. Leave it out to keep the flow off. It needs face verification, and the EU reference issuer ([eudi-srv-web-issuing-eudiw-py](https://github.com/eu-digital-identity-wallet/eudi-srv-web-issuing-eudiw-py), v0.11.0 or later) that issues the age mdocs:
 
 ```json
 "age_verification": {
   "order_url": "https://eu-issuer.example/credentialOfferReq2",
-  "credential_configuration_id": "eu.europa.ec.eudi.age_verification_mdoc"
+  "credential_configuration_id": "eu.europa.ec.eudi.age_verification_mdoc",
+  "signing_key_path": "/etc/passport-issuer/age-signing.key",
+  "certificate_chain_path": "/etc/passport-issuer/age-signing.pem"
 }
 ```
 
-`/credentialOfferReq2` has no authentication: anyone who reaches it gets mdocs with any claims. Only go-passport-issuer may reach it.
+Each order to `/credentialOfferReq2` is a JWT signed with ES256 by the P-256 key in `signing_key_path`, with the PEM chain in `certificate_chain_path` (leaf first) in its `x5c` header. The EU issuer needs its `credential_offer_request` feature on and must trust that chain, through its trust validator or its local trusted CAs for `offer_request`. Leave `tx_code_in_offer` off: the issuer then answers with the offer and the one-time code apart. Whoever holds the signing key gets mdocs with any claims, so keep the key secret.
 
-The endpoint takes the same request as `/api/issue-passport`, with a required `liveness_transaction_id`. After the chip check and the face check it sends `age_over_18` (computed from the chip's date of birth) to the EU issuer and returns the offer as two links, plus the one-time code the wallet asks for: `{"openid_credential_offer_uri": "openid-credential-offer://?credential_offer=...", "av_vci_uri": "av-vci://?credential_offer=...", "tx_code": "..."}`. The code is taken out of the offer in the links.
+The endpoint takes the same request as `/api/issue-passport`, with a required `liveness_transaction_id`. After the chip check and the face check it sends `age_over_18` (computed from the chip's date of birth) to the EU issuer and returns the offer as two links, plus the one-time code the wallet asks for: `{"openid_credential_offer_uri": "openid-credential-offer://?credential_offer=...", "av_vci_uri": "av-vci://?credential_offer=...", "tx_code": "..."}`. The links do not contain the code.
 
 ### Running the application
 
