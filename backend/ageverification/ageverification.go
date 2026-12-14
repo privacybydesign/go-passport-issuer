@@ -82,15 +82,28 @@ type Offer struct {
 	TxCode    string `json:"tx_code"`
 }
 
-// Over18 compares calendar dates: now.AddDate(-18, 0, 0) turns Feb 29 into Mar 1,
-// which would make someone born on Mar 1 an adult a day early.
-func Over18(dateOfBirth, now time.Time) bool {
+// AgeOver compares calendar dates: now.AddDate(-years, 0, 0) turns Feb 29 into Mar 1,
+// which would make someone born on Mar 1 that age a day early.
+func AgeOver(years int, dateOfBirth, now time.Time) bool {
 	if dateOfBirth.IsZero() {
 		return false
 	}
 	by, bm, bd := dateOfBirth.Date()
 	y, m, d := now.UTC().Date()
-	return by*10000+int(bm)*100+bd <= (y-18)*10000+int(m)*100+d
+	return by*10000+int(bm)*100+bd <= (y-years)*10000+int(m)*100+d
+}
+
+// The age limits the EU issuer publishes for the age verification mdoc. Every
+// one is issued, true or false, so a verifier gets an answer to whichever it asks.
+var ageLimits = []int{13, 15, 16, 18, 21, 23, 25, 27, 28, 40, 60, 65, 67}
+
+// AgeClaims returns age_over_NN for every published limit; never the date of birth.
+func AgeClaims(dateOfBirth, now time.Time) map[string]any {
+	claims := make(map[string]any, len(ageLimits))
+	for _, years := range ageLimits {
+		claims[fmt.Sprintf("age_over_%d", years)] = AgeOver(years, dateOfBirth, now)
+	}
+	return claims
 }
 
 var httpClient = &http.Client{Timeout: 10 * time.Second}
@@ -98,12 +111,12 @@ var httpClient = &http.Client{Timeout: 10 * time.Second}
 // Order asks the EU reference issuer (eudi-srv-web-issuing-eudiw-py, v0.11.0 and
 // later) for an offer at its /credentialOfferReq2, with a request signed by a
 // certificate the issuer trusts.
-func (c *Config) Order(over18 bool) (Offer, error) {
+func (c *Config) Order(claims map[string]any) (Offer, error) {
 	now := time.Now()
 	token := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{
 		"credentials": []map[string]any{{
 			"credential_configuration_id": c.CredentialConfigurationId,
-			"data":                        map[string]any{"age_over_18": over18},
+			"data":                        claims,
 		}},
 		"iat": now.Unix(),
 		"exp": now.Add(5 * time.Minute).Unix(),

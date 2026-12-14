@@ -121,7 +121,7 @@ func TestAgeVerification_ReturnsOfferAndUsesSessionOnce(t *testing.T) {
 	require.True(t, strings.HasPrefix(offer.AvUri, "av-vci://?credential_offer="))
 	require.True(t, strings.HasPrefix(offer.OpenIdUri, "openid-credential-offer://?credential_offer="))
 	require.Equal(t, "12345", offer.TxCode)
-	require.Equal(t, map[string]any{"age_over_18": true}, order.claims)
+	require.Equal(t, ageverification.AgeClaims(time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC), time.Now()), order.claims)
 
 	_, err := storage.RetrieveToken(req.SessionId)
 	require.Error(t, err)
@@ -135,7 +135,8 @@ func TestAgeVerification_UnderEighteenOrdersFalse(t *testing.T) {
 
 	resp, body, _ := postJSON[map[string]any](t, ageVerificationUrl, ageRequest(t))
 	mustStatus(t, resp, http.StatusOK, body)
-	require.Equal(t, map[string]any{"age_over_18": false}, order.claims)
+	require.Equal(t, false, order.claims["age_over_18"])
+	require.Len(t, order.claims, 13)
 }
 
 func TestAgeVerification_FaceMismatchOrdersNothing(t *testing.T) {

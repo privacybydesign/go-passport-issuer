@@ -761,7 +761,7 @@ func handleAgeVerification(state *ServerState, w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	offer, err := state.ageVerification.Order(ageverification.Over18(data.DateOfBirth, time.Now()))
+	offer, err := state.ageVerification.Order(ageverification.AgeClaims(data.DateOfBirth, time.Now()))
 	if err != nil {
 		respondWithErr(w, http.StatusBadGateway, ErrorInternal, "age mdoc order failed", err, "session_id", request.SessionId)
 		return
