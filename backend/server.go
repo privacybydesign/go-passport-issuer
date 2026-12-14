@@ -233,6 +233,8 @@ type IssuanceResponse struct {
 	Jwt string `json:"jwt" example:"eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9..."`
 	// URL of the IRMA server for credential issuance
 	IrmaServerURL string `json:"irma_server_url" example:"https://irma.example.com"`
+	// The age mdoc offer, when the request asked for age_verification
+	AgeVerification *ageverification.Offer `json:"age_verification,omitempty"`
 }
 
 // VerificationResponse contains the result of document verification
@@ -710,8 +712,28 @@ func handleIssuePassport(state *ServerState, w http.ResponseWriter, r *http.Requ
 	if imgErr != nil {
 		slog.Warn("Failed to extract DG2 image for face matching", "error", imgErr)
 	}
+	if request.AgeVerification {
+		if state.ageVerification == nil {
+			respondWithErr(w, http.StatusBadRequest, "invalid request", "age verification is off", nil, "session_id", request.SessionId)
+			return
+		}
+		if !state.faceVerificationEnabled() {
+			respondWithErr(w, http.StatusInternalServerError, ErrorInternal, "age verification needs face verification", nil)
+			return
+		}
+	}
 	if !verifyFaceBeforeIssuance(state, w, passportImage, request.LivenessTransactionId, "passport") {
 		return
+	}
+
+	var ageOffer *ageverification.Offer
+	if request.AgeVerification {
+		offer, err := state.ageVerification.Order(ageverification.Over18(issuanceRequest.DateOfBirth, time.Now()))
+		if err != nil {
+			respondWithErr(w, http.StatusBadGateway, ErrorInternal, "age mdoc order failed", err, "session_id", request.SessionId)
+			return
+		}
+		ageOffer = &offer
 	}
 
 	slog.Debug("Creating passport JWT", "session_id", request.SessionId)
@@ -721,7 +743,7 @@ func handleIssuePassport(state *ServerState, w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if !writeIssuanceResponse(state, w, jwt, request.SessionId) {
+	if !writeIssuanceResponseWithAge(state, w, jwt, request.SessionId, ageOffer) {
 		return
 	}
 
@@ -1212,9 +1234,14 @@ func verifyFaceBeforeIssuance(state *ServerState, w http.ResponseWriter, documen
 // session is always consumed even if the write fails. It returns false (after
 // writing an error response) when marshalling the response fails.
 func writeIssuanceResponse(state *ServerState, w http.ResponseWriter, jwt, sessionId string) bool {
+	return writeIssuanceResponseWithAge(state, w, jwt, sessionId, nil)
+}
+
+func writeIssuanceResponseWithAge(state *ServerState, w http.ResponseWriter, jwt, sessionId string, ageOffer *ageverification.Offer) bool {
 	response := IssuanceResponse{
-		Jwt:           jwt,
-		IrmaServerURL: state.irmaServerURL,
+		Jwt:             jwt,
+		IrmaServerURL:   state.irmaServerURL,
+		AgeVerification: ageOffer,
 	}
 
 	// Invalidate the one-time session before writing the response so the token

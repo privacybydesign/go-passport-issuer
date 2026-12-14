@@ -87,6 +87,7 @@ func startAgeVerificationServerWithValidator(t *testing.T, order *orderServer, f
 		converter:              fakeConverter{passportData: &models.PassportData{DocumentType: "P", DateOfBirth: dateOfBirth}},
 		faceVerificationClient: face,
 		ageVerification:        ageVerification,
+		jwtCreators:            AllJwtCreators{Passport: fakeJwtCreator{jwt: "test-jwt"}},
 	})
 	return storage
 }
@@ -182,4 +183,65 @@ func TestAgeVerification_FailedChipCheckOrdersNothing(t *testing.T) {
 			require.False(t, order.called)
 		})
 	}
+}
+
+const issuePassportUrl = "http://localhost:8081/api/issue-passport"
+
+func passportWithAgeRequest(t *testing.T) models.ValidationRequest {
+	req := ageRequest(t)
+	req.AgeVerification = true
+	return req
+}
+
+func TestIssuePassport_WithAgeVerificationAlsoReturnsOffer(t *testing.T) {
+	order := startOrderServer(t)
+	startAgeVerificationServer(t, order, matchingFace(), time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC))
+
+	resp, body, issued := postJSON[IssuanceResponse](t, issuePassportUrl, passportWithAgeRequest(t))
+	mustStatus(t, resp, http.StatusOK, body)
+	require.Equal(t, "test-jwt", issued.Jwt)
+	require.NotNil(t, issued.AgeVerification)
+	require.True(t, strings.HasPrefix(issued.AgeVerification.OpenIdUri, "openid-credential-offer://?credential_offer="))
+	require.Equal(t, "12345", issued.AgeVerification.TxCode)
+	require.Equal(t, map[string]any{"age_over_18": true}, order.claims)
+}
+
+func TestIssuePassport_WithoutAgeVerificationOrdersNothing(t *testing.T) {
+	order := startOrderServer(t)
+	startAgeVerificationServer(t, order, matchingFace(), time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC))
+
+	resp, body, issued := postJSON[IssuanceResponse](t, issuePassportUrl, ageRequest(t))
+	mustStatus(t, resp, http.StatusOK, body)
+	require.Equal(t, "test-jwt", issued.Jwt)
+	require.Nil(t, issued.AgeVerification)
+	require.False(t, order.called)
+}
+
+func TestIssuePassport_AgeVerificationOffIsRefused(t *testing.T) {
+	startTestServer(t, NewInMemoryTokenStorage())
+
+	resp, body, _ := postJSON[map[string]any](t, issuePassportUrl, passportWithAgeRequest(t))
+	mustStatus(t, resp, http.StatusBadRequest, body)
+}
+
+func TestIssuePassport_AgeVerificationWithoutFaceVerificationIsRefused(t *testing.T) {
+	order := startOrderServer(t)
+	startAgeVerificationServer(t, order, nil, time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC))
+
+	resp, body, _ := postJSON[map[string]any](t, issuePassportUrl, passportWithAgeRequest(t))
+	mustStatus(t, resp, http.StatusInternalServerError, body)
+	require.False(t, order.called)
+}
+
+func TestIssuePassport_AgeVerificationFaceMismatchOrdersNothing(t *testing.T) {
+	order := startOrderServer(t)
+	face := &fakeFaceClient{
+		livenessResp: &LivenessStatus{Confirmed: true},
+		matchResp:    &FaceMatchResponse{Matched: false, Similarity: 0.2},
+	}
+	startAgeVerificationServer(t, order, face, time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC))
+
+	resp, body, _ := postJSON[map[string]any](t, issuePassportUrl, passportWithAgeRequest(t))
+	mustStatus(t, resp, http.StatusBadRequest, body)
+	require.False(t, order.called)
 }

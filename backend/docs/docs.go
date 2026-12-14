@@ -371,6 +371,20 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "ageverification.Offer": {
+            "type": "object",
+            "properties": {
+                "av_vci_uri": {
+                    "type": "string"
+                },
+                "openid_credential_offer_uri": {
+                    "type": "string"
+                },
+                "tx_code": {
+                    "type": "string"
+                }
+            }
+        },
         "main.FaceCaptureConfigResponse": {
             "type": "object",
             "properties": {
@@ -419,6 +433,14 @@ const docTemplate = `{
         "main.IssuanceResponse": {
             "type": "object",
             "properties": {
+                "age_verification": {
+                    "description": "The age mdoc offer, when the request asked for age_verification",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/ageverification.Offer"
+                        }
+                    ]
+                },
                 "irma_server_url": {
                     "description": "URL of the IRMA server for credential issuance",
                     "type": "string",
@@ -489,6 +511,10 @@ const docTemplate = `{
                     "description": "Hex-encoded active authentication signature (optional)",
                     "type": "string",
                     "example": "304502..."
+                },
+                "age_verification": {
+                    "description": "Also order age verification mdocs, in the same request because the liveness\ntransaction is deleted after one face check (passport only).",
+                    "type": "boolean"
                 },
                 "data_groups": {
                     "description": "Map of data group identifiers to hex-encoded data group contents",
