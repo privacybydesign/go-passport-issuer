@@ -24,23 +24,39 @@ func date(y int, m time.Month, d int) time.Time {
 
 func TestOver18(t *testing.T) {
 	now := time.Date(2028, 6, 15, 10, 0, 0, 0, time.UTC)
-	require.True(t, Over18(date(2010, 6, 15), now))
-	require.True(t, Over18(date(2010, 6, 14), now))
-	require.False(t, Over18(date(2010, 6, 16), now))
+	require.True(t, AgeOver(18, date(2010, 6, 15), now))
+	require.True(t, AgeOver(18, date(2010, 6, 14), now))
+	require.False(t, AgeOver(18, date(2010, 6, 16), now))
 }
 
 func TestOver18_NotADayEarlyOnFebruary29(t *testing.T) {
-	require.False(t, Over18(date(2010, 3, 1), date(2028, 2, 29)))
-	require.True(t, Over18(date(2010, 2, 28), date(2028, 2, 29)))
+	require.False(t, AgeOver(18, date(2010, 3, 1), date(2028, 2, 29)))
+	require.True(t, AgeOver(18, date(2010, 2, 28), date(2028, 2, 29)))
 }
 
 func TestOver18_BornOnFebruary29(t *testing.T) {
-	require.False(t, Over18(date(2008, 2, 29), date(2026, 2, 28)))
-	require.True(t, Over18(date(2008, 2, 29), date(2026, 3, 1)))
+	require.False(t, AgeOver(18, date(2008, 2, 29), date(2026, 2, 28)))
+	require.True(t, AgeOver(18, date(2008, 2, 29), date(2026, 3, 1)))
+}
+
+func TestAgeClaims_AllPublishedLimitsFromTheDateOfBirth(t *testing.T) {
+	fortyFive := AgeClaims(date(1981, 6, 15), date(2026, 6, 15))
+	require.Equal(t, map[string]any{
+		"age_over_13": true, "age_over_15": true, "age_over_16": true, "age_over_18": true,
+		"age_over_21": true, "age_over_23": true, "age_over_25": true, "age_over_27": true,
+		"age_over_28": true, "age_over_40": true, "age_over_60": false, "age_over_65": false,
+		"age_over_67": false,
+	}, fortyFive)
+}
+
+func TestAgeClaims_ZeroDateOfBirthIsUnderEveryLimit(t *testing.T) {
+	for limit, over := range AgeClaims(time.Time{}, date(2028, 6, 15)) {
+		require.Equal(t, false, over, limit)
+	}
 }
 
 func TestOver18_ZeroDateOfBirthIsNotAdult(t *testing.T) {
-	require.False(t, Over18(time.Time{}, date(2028, 6, 15)))
+	require.False(t, AgeOver(18, time.Time{}, date(2028, 6, 15)))
 }
 
 func validConfig(t *testing.T, url string) *Config {
@@ -59,7 +75,7 @@ const issuerOffer = `{"credential_issuer":"https://issuer.example","credential_c
 	`"grants":{"urn:ietf:params:oauth:grant-type:pre-authorized_code":{"pre-authorized_code":"abc",` +
 	`"tx_code":{"length":5,"input_mode":"numeric"}}}}`
 
-func TestOrder_SendsSignedRequestWithAgeOver18(t *testing.T) {
+func TestOrder_SendsSignedRequestWithTheClaims(t *testing.T) {
 	var request string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Content-Type") == "application/x-www-form-urlencoded" {
@@ -70,7 +86,7 @@ func TestOrder_SendsSignedRequestWithAgeOver18(t *testing.T) {
 	defer server.Close()
 
 	config := validConfig(t, server.URL)
-	_, err := config.Order(true)
+	_, err := config.Order(map[string]any{"age_over_18": true})
 	require.NoError(t, err)
 
 	certPem, err := os.ReadFile(config.CertificateChainPath)
@@ -104,7 +120,7 @@ func TestOrder_ReturnsLinksAndTxCode(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`{"credential_offer":` + issuerOffer + `,"tx_code":` + txCode + `}`))
 		}))
-		offer, err := validConfig(t, server.URL).Order(true)
+		offer, err := validConfig(t, server.URL).Order(map[string]any{"age_over_18": true})
 		server.Close()
 		require.NoError(t, err)
 		require.Equal(t, "12345", offer.TxCode)
@@ -126,7 +142,7 @@ func TestOrder_RefusedOrderIsAnError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := validConfig(t, server.URL).Order(true)
+	_, err := validConfig(t, server.URL).Order(map[string]any{"age_over_18": true})
 	require.ErrorContains(t, err, "400")
 }
 
@@ -139,7 +155,7 @@ func TestOrder_AnswerWithoutOfferOrTxCodeIsAnError(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(body))
 		}))
-		_, err := validConfig(t, server.URL).Order(true)
+		_, err := validConfig(t, server.URL).Order(map[string]any{"age_over_18": true})
 		server.Close()
 		require.Error(t, err, body)
 	}

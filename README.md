@@ -87,7 +87,7 @@ The issuer refuses to start when the config has a key it doesn't know (for examp
 
 Each order to `/credentialOfferReq2` is a JWT signed with ES256 by the P-256 key in `signing_key_path`, with the PEM chain in `certificate_chain_path` (leaf first) in its `x5c` header. The EU issuer needs its `credential_offer_request` feature on and must trust that chain, through its trust validator or its local trusted CAs for `offer_request`. Leave `tx_code_in_offer` off: the issuer then answers with the offer and the one-time code apart. Whoever holds the signing key gets mdocs with any claims, so keep the key secret.
 
-The endpoint takes the same request as `/api/issue-passport`, with a required `liveness_transaction_id`. After the chip check and the face check it sends `age_over_18` (computed from the chip's date of birth) to the EU issuer and returns the offer as two links, plus the one-time code the wallet asks for: `{"openid_credential_offer_uri": "openid-credential-offer://?credential_offer=...", "av_vci_uri": "av-vci://?credential_offer=...", "tx_code": "..."}`. The links do not contain the code.
+The endpoint takes the same request as `/api/issue-passport`, with a required `liveness_transaction_id`. After the chip check and the face check it sends every age limit the EU issuer publishes, `age_over_13` up to `age_over_67`, each true or false (computed from the chip's date of birth, which itself is not sent) to the EU issuer and returns the offer as two links, plus the one-time code the wallet asks for: `{"openid_credential_offer_uri": "openid-credential-offer://?credential_offer=...", "av_vci_uri": "av-vci://?credential_offer=...", "tx_code": "..."}`. The links do not contain the code.
 
 ### Running the application
 
