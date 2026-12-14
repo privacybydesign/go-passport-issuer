@@ -513,7 +513,7 @@ const docTemplate = `{
                     "example": "304502..."
                 },
                 "age_verification": {
-                    "description": "Also order age verification mdocs, in the same request because the liveness\ntransaction is deleted after one face check (passport only).",
+                    "description": "Also order age verification mdocs, in the same request because the liveness\ntransaction is deleted after one face check.",
                     "type": "boolean"
                 },
                 "data_groups": {

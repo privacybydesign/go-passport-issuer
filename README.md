@@ -89,7 +89,7 @@ Each order to `/credentialOfferReq2` is a JWT signed with ES256 by the P-256 key
 
 The endpoint takes the same request as `/api/issue-passport`, with a required `liveness_transaction_id`. After the chip check and the face check it sends `age_over_18` (computed from the chip's date of birth) to the EU issuer and returns the offer as two links, plus the one-time code the wallet asks for: `{"openid_credential_offer_uri": "openid-credential-offer://?credential_offer=...", "av_vci_uri": "av-vci://?credential_offer=...", "tx_code": "..."}`. The links do not contain the code.
 
-`/api/issue-passport` can order the same in one go: with `"age_verification": true` in the request it also returns that offer and code, as `age_verification` next to `jwt`. This needs one request because the liveness transaction is deleted after its face check.
+The issue endpoints (`/api/issue-passport`, `/api/issue-id-card`, `/api/issue-residence-permit` and `/api/issue-driving-licence`) can order the same in one go: with `"age_verification": true` in the request they also return that offer and code, as `age_verification` next to `jwt`. This needs one request because the liveness transaction is deleted after its face check.
 
 ### Running the application
 

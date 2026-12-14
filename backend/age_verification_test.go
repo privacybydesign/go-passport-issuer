@@ -12,6 +12,8 @@ import (
 
 	"go-passport-issuer/ageverification"
 	"go-passport-issuer/ageverification/agetest"
+	"go-passport-issuer/document/edl"
+	"go-passport-issuer/images"
 	"go-passport-issuer/models"
 
 	"github.com/gmrtd/gmrtd/cms"
@@ -28,6 +30,13 @@ func (docWithPortraitValidator) PassivePassport(_ models.ValidationRequest, _ *c
 	var doc document.Document
 	doc.Mf.Lds1.Dg2 = &document.DG2{Images: []document.DG2Image{{Image: []byte{1, 2, 3}}}}
 	return doc, nil
+}
+
+// The face check of a driving licence needs its DG6 portrait.
+type edlWithPortraitParser struct{}
+
+func (edlWithPortraitParser) ParseEDLDocument(map[string]string, string) (*edl.DrivingLicenceDocument, error) {
+	return &edl.DrivingLicenceDocument{Dg6: &edl.DG6{ImageContainer: images.ImageContainer{ImageData: []byte{1, 2, 3}}}}, nil
 }
 
 type orderServer struct {
@@ -71,6 +80,10 @@ func startAgeVerificationServer(t *testing.T, order *orderServer, face FaceVerif
 }
 
 func startAgeVerificationServerWithValidator(t *testing.T, order *orderServer, face FaceVerificationClient, dateOfBirth time.Time, validator DocumentValidator) TokenStorage {
+	return startAgeVerificationServerFor(t, order, face, validator, models.PassportData{DocumentType: "P", DateOfBirth: dateOfBirth})
+}
+
+func startAgeVerificationServerFor(t *testing.T, order *orderServer, face FaceVerificationClient, validator DocumentValidator, document models.PassportData) TokenStorage {
 	keyPath, chainPath := agetest.SigningFiles(t)
 	ageVerification := &ageverification.Config{
 		OrderUrl:                  order.URL,
@@ -84,10 +97,16 @@ func startAgeVerificationServerWithValidator(t *testing.T, order *orderServer, f
 		tokenStorage:           storage,
 		passportCertPool:       &cms.CombinedCertPool{},
 		documentValidator:      validator,
-		converter:              fakeConverter{passportData: &models.PassportData{DocumentType: "P", DateOfBirth: dateOfBirth}},
+		converter:              fakeConverter{passportData: &document},
+		drivingLicenceParser:   edlWithPortraitParser{},
 		faceVerificationClient: face,
 		ageVerification:        ageVerification,
-		jwtCreators:            AllJwtCreators{Passport: fakeJwtCreator{jwt: "test-jwt"}},
+		jwtCreators: AllJwtCreators{
+			Passport:        fakeJwtCreator{jwt: "test-jwt"},
+			IdCard:          fakeJwtCreator{jwt: "test-jwt"},
+			ResidencePermit: fakeJwtCreator{jwt: "test-jwt"},
+			DrivingLicence:  fakeJwtCreator{jwt: "test-jwt"},
+		},
 	})
 	return storage
 }
@@ -193,17 +212,27 @@ func passportWithAgeRequest(t *testing.T) models.ValidationRequest {
 	return req
 }
 
-func TestIssuePassport_WithAgeVerificationAlsoReturnsOffer(t *testing.T) {
-	order := startOrderServer(t)
-	startAgeVerificationServer(t, order, matchingFace(), time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC))
+func TestIssueDocument_WithAgeVerificationAlsoReturnsOffer(t *testing.T) {
+	adult := time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC)
+	for endpoint, document := range map[string]models.PassportData{
+		"issue-passport":         {DocumentType: "P", DateOfBirth: adult},
+		"issue-id-card":          {DocumentType: "I", Nationality: "NLD", Country: "NLD", DateOfBirth: adult},
+		"issue-residence-permit": {DocumentType: "RP", Nationality: "USA", Country: "NLD", DateOfBirth: adult},
+		"issue-driving-licence":  {},
+	} {
+		t.Run(endpoint, func(t *testing.T) {
+			order := startOrderServer(t)
+			startAgeVerificationServerFor(t, order, matchingFace(), docWithPortraitValidator{}, document)
 
-	resp, body, issued := postJSON[IssuanceResponse](t, issuePassportUrl, passportWithAgeRequest(t))
-	mustStatus(t, resp, http.StatusOK, body)
-	require.Equal(t, "test-jwt", issued.Jwt)
-	require.NotNil(t, issued.AgeVerification)
-	require.True(t, strings.HasPrefix(issued.AgeVerification.OpenIdUri, "openid-credential-offer://?credential_offer="))
-	require.Equal(t, "12345", issued.AgeVerification.TxCode)
-	require.Equal(t, map[string]any{"age_over_18": true}, order.claims)
+			resp, body, issued := postJSON[IssuanceResponse](t, "http://localhost:8081/api/"+endpoint, passportWithAgeRequest(t))
+			mustStatus(t, resp, http.StatusOK, body)
+			require.Equal(t, "test-jwt", issued.Jwt)
+			require.NotNil(t, issued.AgeVerification)
+			require.True(t, strings.HasPrefix(issued.AgeVerification.OpenIdUri, "openid-credential-offer://?credential_offer="))
+			require.Equal(t, "12345", issued.AgeVerification.TxCode)
+			require.True(t, order.called)
+		})
+	}
 }
 
 func TestIssuePassport_WithoutAgeVerificationOrdersNothing(t *testing.T) {

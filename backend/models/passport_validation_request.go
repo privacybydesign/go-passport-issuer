@@ -17,6 +17,6 @@ type ValidationRequest struct {
 	// portrait for face verification (optional).
 	LivenessTransactionId string `json:"liveness_transaction_id,omitempty" example:"a1b2c3d4-5678-90ab-cdef-1234567890ab"`
 	// Also order age verification mdocs, in the same request because the liveness
-	// transaction is deleted after one face check (passport only).
+	// transaction is deleted after one face check.
 	AgeVerification bool `json:"age_verification,omitempty"`
 }

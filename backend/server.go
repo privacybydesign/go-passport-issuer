@@ -433,7 +433,14 @@ func handleIssueEDL(state *ServerState, w http.ResponseWriter, r *http.Request) 
 			edlImage = img
 		}
 	}
+	if ageVerificationRefused(state, w, request) {
+		return
+	}
 	if !verifyFaceBeforeIssuance(state, w, edlImage, request.LivenessTransactionId, "driving-licence") {
+		return
+	}
+	ageOffer, ok := orderAgeMdocs(state, w, request, issuanceRequest.DateOfBirth)
+	if !ok {
 		return
 	}
 
@@ -444,7 +451,7 @@ func handleIssueEDL(state *ServerState, w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if !writeIssuanceResponse(state, w, jwt, request.SessionId) {
+	if !writeIssuanceResponse(state, w, jwt, request.SessionId, ageOffer) {
 		return
 	}
 
@@ -580,7 +587,14 @@ func handleIssueIdCard(state *ServerState, w http.ResponseWriter, r *http.Reques
 	if imgErr != nil {
 		slog.Warn("Failed to extract DG2 image for face matching", "error", imgErr)
 	}
+	if ageVerificationRefused(state, w, request) {
+		return
+	}
 	if !verifyFaceBeforeIssuance(state, w, idCardImage, request.LivenessTransactionId, "id-card") {
+		return
+	}
+	ageOffer, ok := orderAgeMdocs(state, w, request, issuanceRequest.DateOfBirth)
+	if !ok {
 		return
 	}
 
@@ -591,7 +605,7 @@ func handleIssueIdCard(state *ServerState, w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if !writeIssuanceResponse(state, w, jwt, request.SessionId) {
+	if !writeIssuanceResponse(state, w, jwt, request.SessionId, ageOffer) {
 		return
 	}
 
@@ -646,7 +660,14 @@ func handleIssueResidencePermit(state *ServerState, w http.ResponseWriter, r *ht
 	if imgErr != nil {
 		slog.Warn("Failed to extract DG2 image for face matching", "error", imgErr)
 	}
+	if ageVerificationRefused(state, w, request) {
+		return
+	}
 	if !verifyFaceBeforeIssuance(state, w, permitImage, request.LivenessTransactionId, "residence-permit") {
+		return
+	}
+	ageOffer, ok := orderAgeMdocs(state, w, request, issuanceRequest.DateOfBirth)
+	if !ok {
 		return
 	}
 
@@ -657,7 +678,7 @@ func handleIssueResidencePermit(state *ServerState, w http.ResponseWriter, r *ht
 		return
 	}
 
-	if !writeIssuanceResponse(state, w, jwt, request.SessionId) {
+	if !writeIssuanceResponse(state, w, jwt, request.SessionId, ageOffer) {
 		return
 	}
 
@@ -712,28 +733,15 @@ func handleIssuePassport(state *ServerState, w http.ResponseWriter, r *http.Requ
 	if imgErr != nil {
 		slog.Warn("Failed to extract DG2 image for face matching", "error", imgErr)
 	}
-	if request.AgeVerification {
-		if state.ageVerification == nil {
-			respondWithErr(w, http.StatusBadRequest, "invalid request", "age verification is off", nil, "session_id", request.SessionId)
-			return
-		}
-		if !state.faceVerificationEnabled() {
-			respondWithErr(w, http.StatusInternalServerError, ErrorInternal, "age verification needs face verification", nil)
-			return
-		}
+	if ageVerificationRefused(state, w, request) {
+		return
 	}
 	if !verifyFaceBeforeIssuance(state, w, passportImage, request.LivenessTransactionId, "passport") {
 		return
 	}
-
-	var ageOffer *ageverification.Offer
-	if request.AgeVerification {
-		offer, err := state.ageVerification.Order(ageverification.Over18(issuanceRequest.DateOfBirth, time.Now()))
-		if err != nil {
-			respondWithErr(w, http.StatusBadGateway, ErrorInternal, "age mdoc order failed", err, "session_id", request.SessionId)
-			return
-		}
-		ageOffer = &offer
+	ageOffer, ok := orderAgeMdocs(state, w, request, issuanceRequest.DateOfBirth)
+	if !ok {
+		return
 	}
 
 	slog.Debug("Creating passport JWT", "session_id", request.SessionId)
@@ -743,7 +751,7 @@ func handleIssuePassport(state *ServerState, w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if !writeIssuanceResponseWithAge(state, w, jwt, request.SessionId, ageOffer) {
+	if !writeIssuanceResponse(state, w, jwt, request.SessionId, ageOffer) {
 		return
 	}
 
@@ -1233,11 +1241,38 @@ func verifyFaceBeforeIssuance(state *ServerState, w http.ResponseWriter, documen
 // issuance response. The token is removed before the write so a validated
 // session is always consumed even if the write fails. It returns false (after
 // writing an error response) when marshalling the response fails.
-func writeIssuanceResponse(state *ServerState, w http.ResponseWriter, jwt, sessionId string) bool {
-	return writeIssuanceResponseWithAge(state, w, jwt, sessionId, nil)
+// ageVerificationRefused answers a request for age mdocs this issuer cannot order,
+// before the face check spends the liveness transaction.
+func ageVerificationRefused(state *ServerState, w http.ResponseWriter, request models.ValidationRequest) bool {
+	if !request.AgeVerification {
+		return false
+	}
+	if state.ageVerification == nil {
+		respondWithErr(w, http.StatusBadRequest, "invalid request", "age verification is off", nil, "session_id", request.SessionId)
+		return true
+	}
+	if !state.faceVerificationEnabled() {
+		respondWithErr(w, http.StatusInternalServerError, ErrorInternal, "age verification needs face verification", nil)
+		return true
+	}
+	return false
 }
 
-func writeIssuanceResponseWithAge(state *ServerState, w http.ResponseWriter, jwt, sessionId string, ageOffer *ageverification.Offer) bool {
+// orderAgeMdocs orders age mdocs when the request asks for them; false means the
+// order failed and the error has been written.
+func orderAgeMdocs(state *ServerState, w http.ResponseWriter, request models.ValidationRequest, dateOfBirth time.Time) (*ageverification.Offer, bool) {
+	if !request.AgeVerification {
+		return nil, true
+	}
+	offer, err := state.ageVerification.Order(ageverification.Over18(dateOfBirth, time.Now()))
+	if err != nil {
+		respondWithErr(w, http.StatusBadGateway, ErrorInternal, "age mdoc order failed", err, "session_id", request.SessionId)
+		return nil, false
+	}
+	return &offer, true
+}
+
+func writeIssuanceResponse(state *ServerState, w http.ResponseWriter, jwt, sessionId string, ageOffer *ageverification.Offer) bool {
 	response := IssuanceResponse{
 		Jwt:             jwt,
 		IrmaServerURL:   state.irmaServerURL,

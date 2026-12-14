@@ -181,7 +181,7 @@ func TestWriteIssuanceResponse_Success(t *testing.T) {
 	state := &ServerState{tokenStorage: storage, irmaServerURL: "https://irma.example"}
 	rec := httptest.NewRecorder()
 
-	ok := writeIssuanceResponse(state, rec, "the-jwt", "sess-1")
+	ok := writeIssuanceResponse(state, rec, "the-jwt", "sess-1", nil)
 	require.True(t, ok)
 	require.Equal(t, http.StatusOK, rec.Code)
 

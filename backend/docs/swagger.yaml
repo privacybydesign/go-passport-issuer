@@ -104,7 +104,7 @@ definitions:
       age_verification:
         description: |-
           Also order age verification mdocs, in the same request because the liveness
-          transaction is deleted after one face check (passport only).
+          transaction is deleted after one face check.
         type: boolean
       data_groups:
         additionalProperties:
