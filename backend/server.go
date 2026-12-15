@@ -194,6 +194,10 @@ func NewServer(state *ServerState, config ServerConfig) (*Server, error) {
 		handleFaceCaptureConfig(state, w, r)
 	}).Methods(http.MethodGet)
 
+	router.HandleFunc("/api/age-verification-config", func(w http.ResponseWriter, r *http.Request) {
+		handleAgeVerificationConfig(state, w, r)
+	}).Methods(http.MethodGet)
+
 	if state.ageVerification != nil {
 		router.HandleFunc("/api/age-verification", func(w http.ResponseWriter, r *http.Request) {
 			handleAgeVerification(state, w, r)
@@ -274,6 +278,20 @@ type HealthResponse struct {
 type FaceCaptureConfigResponse struct {
 	// Browser-reachable origin of the Regula Face API
 	FaceApiUrl string `json:"face_api_url" example:"https://faceapi.staging.yivi.app"`
+}
+
+// @Summary Age verification availability
+// @Description 200 when age verification is on, 404 when it is off. The Yivi app offers proof of age only on 200.
+// @Tags Age Verification
+// @Success 200 "age verification is on"
+// @Failure 404 {string} string "age verification is off"
+// @Router /age-verification-config [get]
+func handleAgeVerificationConfig(state *ServerState, w http.ResponseWriter, r *http.Request) {
+	if state.ageVerification == nil {
+		http.Error(w, "age verification is off", http.StatusNotFound)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
 // handleFaceCaptureConfig serves the configuration the liveness capture page

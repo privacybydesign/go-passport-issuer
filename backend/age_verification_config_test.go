@@ -1,6 +1,8 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
@@ -28,6 +30,13 @@ func TestParseConfig_AgeVerificationOn(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "eu.europa.ec.eudi.age_verification_mdoc", config.AgeVerification.CredentialConfigurationId)
 	require.Equal(t, "https://issuer.example/credentialOfferReq2", config.EuIssuer.OrderUrl)
+	require.True(t, config.AgeVerification.IsEnabled(), "without enabled, a configured age verification is on")
+}
+
+func TestParseConfig_AgeVerificationSwitchedOff(t *testing.T) {
+	config, err := parseConfig([]byte(`{"credentials": ` + validCredentials + `, "age_verification": {"enabled": false}}`))
+	require.NoError(t, err, "switched off, the order settings are not needed")
+	require.False(t, config.AgeVerification.IsEnabled())
 }
 
 func ageConfig(eu *euissuer.Config) Config {
@@ -39,6 +48,14 @@ func ageConfig(eu *euissuer.Config) Config {
 
 func TestSetupAgeVerification_OffWhenNotConfigured(t *testing.T) {
 	issuer, ageVerification, err := setupAgeVerification(Config{}, true)
+	require.NoError(t, err)
+	require.True(t, issuer == nil)
+	require.Nil(t, ageVerification)
+}
+
+func TestSetupAgeVerification_SwitchedOffNeedsNoSettings(t *testing.T) {
+	off := false
+	issuer, ageVerification, err := setupAgeVerification(Config{AgeVerification: &ageverification.Config{Enabled: &off}}, false)
 	require.NoError(t, err)
 	require.True(t, issuer == nil)
 	require.Nil(t, ageVerification)
@@ -67,4 +84,33 @@ func TestSetupAgeVerification_ProblemsLeaveItOff(t *testing.T) {
 			require.Nil(t, ageVerification)
 		})
 	}
+}
+
+func TestAgeVerificationConfigWhenOn(t *testing.T) {
+	rec := httptest.NewRecorder()
+	handleAgeVerificationConfig(&ServerState{ageVerification: &ageverification.Config{}}, rec,
+		httptest.NewRequest(http.MethodGet, "/api/age-verification-config", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestAgeVerificationConfigNotFoundWhenOff(t *testing.T) {
+	rec := httptest.NewRecorder()
+	handleAgeVerificationConfig(&ServerState{}, rec,
+		httptest.NewRequest(http.MethodGet, "/api/age-verification-config", nil))
+	require.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+func TestAgeVerificationConfigRouteIsGetOnly(t *testing.T) {
+	srv, err := NewServer(&ServerState{ageVerification: &ageverification.Config{}}, ServerConfig{})
+	require.NoError(t, err)
+
+	get := httptest.NewRecorder()
+	srv.server.Handler.ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/api/age-verification-config", nil))
+	require.Equal(t, http.StatusOK, get.Code)
+
+	off, err := NewServer(&ServerState{}, ServerConfig{})
+	require.NoError(t, err)
+	missing := httptest.NewRecorder()
+	off.server.Handler.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/api/age-verification-config", nil))
+	require.Equal(t, http.StatusNotFound, missing.Code)
 }

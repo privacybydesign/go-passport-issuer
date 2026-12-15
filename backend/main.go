@@ -197,10 +197,13 @@ func main() {
 	}
 
 	credentialIssuer, ageVerification, err := setupAgeVerification(config, faceVerification)
-	if err != nil {
+	switch {
+	case err != nil:
 		slog.Error("age verification is off: it could not be set up", "error", err)
-	} else if ageVerification != nil {
+	case ageVerification != nil:
 		slog.Info("Age verification enabled")
+	case config.AgeVerification != nil:
+		slog.Info("Age verification disabled")
 	}
 
 	serverState := ServerState{
@@ -267,10 +270,10 @@ func parseConfig(data []byte) (Config, error) {
 }
 
 // setupAgeVerification returns the issuer and settings for age verification, or
-// nothing when it is not configured. An error leaves only age verification off:
+// nothing when it is not configured or switched off. An error leaves only age verification off:
 // the other documents do not depend on it.
 func setupAgeVerification(config Config, faceVerification bool) (CredentialIssuer, *ageverification.Config, error) {
-	if config.AgeVerification == nil {
+	if config.AgeVerification == nil || !config.AgeVerification.IsEnabled() {
 		return nil, nil, nil
 	}
 	if err := config.AgeVerification.Validate(); err != nil {

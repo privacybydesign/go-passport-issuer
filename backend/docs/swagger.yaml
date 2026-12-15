@@ -125,6 +125,20 @@ info:
   title: Go Passport Issuer API
   version: "1.0"
 paths:
+  /age-verification-config:
+    get:
+      description: 200 when age verification is on, 404 when it is off. The Yivi app
+        offers proof of age only on 200.
+      responses:
+        "200":
+          description: age verification is on
+        "404":
+          description: age verification is off
+          schema:
+            type: string
+      summary: Age verification availability
+      tags:
+      - Age Verification
   /face-capture-config:
     get:
       description: Returns the browser-reachable Regula Face API origin used by the

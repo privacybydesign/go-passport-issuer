@@ -21,6 +21,26 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/age-verification-config": {
+            "get": {
+                "description": "200 when age verification is on, 404 when it is off. The Yivi app offers proof of age only on 200.",
+                "tags": [
+                    "Age Verification"
+                ],
+                "summary": "Age verification availability",
+                "responses": {
+                    "200": {
+                        "description": "age verification is on"
+                    },
+                    "404": {
+                        "description": "age verification is off",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/face-capture-config": {
             "get": {
                 "description": "Returns the browser-reachable Regula Face API origin used by the /capture liveness page. The page runs the liveness session directly against that service, the same way the native Regula SDK does in the Play Store and App Store builds; only the resulting transaction ID is passed back to the app. Responds 404 when face verification is disabled, so the capture page cannot run liveness sessions no issuance will consume.",
