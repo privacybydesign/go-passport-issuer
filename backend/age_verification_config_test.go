@@ -108,6 +108,10 @@ func TestAgeVerificationConfigRouteIsGetOnly(t *testing.T) {
 	srv.server.Handler.ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/api/age-verification-config", nil))
 	require.Equal(t, http.StatusOK, get.Code)
 
+	post := httptest.NewRecorder()
+	srv.server.Handler.ServeHTTP(post, httptest.NewRequest(http.MethodPost, "/api/age-verification-config", nil))
+	require.Equal(t, http.StatusNotFound, post.Code, "POST falls through to the SPA catch-all")
+
 	off, err := NewServer(&ServerState{}, ServerConfig{})
 	require.NoError(t, err)
 	missing := httptest.NewRecorder()
