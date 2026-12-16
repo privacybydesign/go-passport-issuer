@@ -28,6 +28,7 @@ func (docWithPortraitValidator) PassivePassport(_ models.ValidationRequest, _ *c
 type fakeAgeIssuer struct {
 	claims map[string]any
 	called bool
+	err    error
 }
 
 var fakeOffer = ageverification.Offer{
@@ -38,6 +39,9 @@ var fakeOffer = ageverification.Offer{
 
 func (f *fakeAgeIssuer) Order(claims map[string]any) (ageverification.Offer, error) {
 	f.called, f.claims = true, claims
+	if f.err != nil {
+		return ageverification.Offer{}, f.err
+	}
 	return fakeOffer, nil
 }
 
@@ -104,6 +108,17 @@ func TestAgeVerification_ReturnsOfferAndUsesSessionOnce(t *testing.T) {
 	require.Error(t, err)
 	resp, body, _ = postJSON[map[string]any](t, ageVerificationUrl, req)
 	mustStatus(t, resp, http.StatusBadRequest, body)
+}
+
+func TestAgeVerification_FailedOrderKeepsTheSession(t *testing.T) {
+	order := &fakeAgeIssuer{err: errors.New("issuer down")}
+	storage := startAgeVerificationServer(t, order, matchingFace(), time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC))
+	req := ageRequest(t)
+
+	resp, body, _ := postJSON[map[string]any](t, ageVerificationUrl, req)
+	mustStatus(t, resp, http.StatusBadGateway, body)
+	_, err := storage.RetrieveToken(req.SessionId)
+	require.NoError(t, err, "the app can try again with the same session")
 }
 
 func TestAgeVerification_UnderEighteenOrdersFalse(t *testing.T) {
