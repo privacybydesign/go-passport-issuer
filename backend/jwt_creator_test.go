@@ -292,7 +292,7 @@ func TestBatchSizeConfiguration(t *testing.T) {
 			}
 
 			// Test that the issuanceRequest has the correct batch size
-			issuanceReq := jc.createIssuanceRequest(passportAttributes)
+			issuanceReq := jc.createIssuanceRequest(passportAttributes, time.Now().AddDate(1, 0, 0))
 			require.NotNil(t, issuanceReq)
 			require.Len(t, issuanceReq.Credentials, 1, "Should have exactly one credential request")
 			require.Equal(t, tc.batchSize, issuanceReq.Credentials[0].SdJwtBatchSize,
@@ -580,4 +580,70 @@ func TestCreateEDLJwtCategories(t *testing.T) {
 	require.Equal(t, "2030-03-01", attrs["categoryBDateOfExpiry"])
 	require.Equal(t, "no", attrs["categoryC"])
 	require.Equal(t, "", attrs["categoryCDateOfExpiry"], "issued, empty")
+}
+
+func TestIsExpired(t *testing.T) {
+	expiry := time.Date(2026, time.March, 10, 0, 0, 0, 0, time.UTC)
+
+	require.False(t, isExpired(expiry, time.Date(2026, time.March, 9, 12, 0, 0, 0, time.UTC)), "day before")
+	require.False(t, isExpired(expiry, time.Date(2026, time.March, 10, 23, 59, 59, 0, time.UTC)), "valid through the expiry date")
+	require.True(t, isExpired(expiry, time.Date(2026, time.March, 11, 0, 0, 0, 0, time.UTC)), "day after")
+	require.True(t, isExpired(time.Time{}, time.Now()), "an unknown expiry counts as expired")
+}
+
+func TestCredentialValidity(t *testing.T) {
+	now := time.Date(2026, time.March, 10, 12, 0, 0, 0, time.UTC)
+
+	far := time.Date(2035, time.January, 1, 0, 0, 0, 0, time.UTC)
+	require.Equal(t, now.AddDate(1, 0, 0), credentialValidity(far, now), "capped at a year")
+
+	soon := time.Date(2026, time.May, 1, 0, 0, 0, 0, time.UTC)
+	require.Equal(t, time.Date(2026, time.May, 2, 0, 0, 0, 0, time.UTC), credentialValidity(soon, now),
+		"ends when the document stops being valid")
+}
+
+func credentialValidityClaim(t *testing.T, tokenString string) int64 {
+	t.Helper()
+	parsed, err := jwt.ParseWithClaims(tokenString, jwt.MapClaims{}, jwtKeyFunc)
+	require.NoError(t, err)
+	credentials := parsed.Claims.(jwt.MapClaims)["iprequest"].(map[string]any)["request"].(map[string]any)["credentials"].([]any)
+	return int64(credentials[0].(map[string]any)["validity"].(float64))
+}
+
+func TestCreateJwtRefusesExpiredDocuments(t *testing.T) {
+	expired := time.Now().AddDate(0, 0, -2)
+
+	jc, err := NewIrmaJwtCreator("./test-secrets/priv.pem", "passport_issuer", "pbdf-staging.pbdf.passport", 25)
+	require.NoError(t, err)
+
+	passport := models.PassportData{DocumentType: "P", Nationality: "NLD", Country: "NLD", DateOfExpiry: expired}
+	_, err = jc.CreatePassportJwt(passport)
+	require.ErrorIs(t, err, ErrDocumentExpired)
+
+	idCard := models.PassportData{DocumentType: "I", Nationality: "NLD", Country: "NLD", DateOfExpiry: expired}
+	_, err = jc.CreateIdCardJwt(idCard)
+	require.ErrorIs(t, err, ErrDocumentExpired)
+
+	permit := models.PassportData{DocumentType: "IR", Nationality: "SYR", Country: "NLD", DateOfExpiry: expired}
+	_, err = jc.CreateResidencePermitJwt(permit)
+	require.ErrorIs(t, err, ErrDocumentExpired)
+
+	_, err = jc.CreateEDLJwt(models.EDLData{DateOfExpiry: expired})
+	require.ErrorIs(t, err, ErrDocumentExpired)
+
+	_, err = jc.CreateEDLJwt(models.EDLData{})
+	require.ErrorIs(t, err, ErrDocumentExpired, "a licence without a date of expiry is refused")
+}
+
+func TestCredentialValidityFollowsDocumentExpiry(t *testing.T) {
+	jc, err := NewIrmaJwtCreator("./test-secrets/priv.pem", "passport_issuer", "pbdf-staging.pbdf.residencepermit", 25)
+	require.NoError(t, err)
+
+	y, m, d := time.Now().AddDate(0, 1, 0).UTC().Date()
+	expiry := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	permit := models.PassportData{DocumentType: "IR", Nationality: "SYR", Country: "NLD", DateOfExpiry: expiry}
+
+	tokenString, err := jc.CreateResidencePermitJwt(permit)
+	require.NoError(t, err)
+	require.Equal(t, expiry.AddDate(0, 0, 1).Unix(), credentialValidityClaim(t, tokenString))
 }
