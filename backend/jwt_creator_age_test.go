@@ -57,7 +57,7 @@ func TestDocumentScopeIssuesOnlyTheDocument(t *testing.T) {
 	jc := newAgeJwtCreator(t, testAgeCredential)
 
 	for _, scope := range []models.IssuanceScope{"", models.IssueDocument} {
-		request, err := jc.createIssuanceRequest(map[string]string{}, time.Now(), scope)
+		request, err := jc.createIssuanceRequest(map[string]string{}, time.Now(), testValidUntil, scope)
 		require.NoError(t, err)
 		require.Len(t, request.Credentials, 1, "scope %q", scope)
 		require.Equal(t, testDocumentCredential, request.Credentials[0].CredentialTypeID.String())
@@ -68,7 +68,7 @@ func TestDocumentAndAgeScopeIssuesBothCredentials(t *testing.T) {
 	jc := newAgeJwtCreator(t, testAgeCredential)
 	dateOfBirth := time.Date(1990, time.June, 15, 0, 0, 0, 0, time.UTC)
 
-	request, err := jc.createIssuanceRequest(map[string]string{"firstName": "Alice"}, dateOfBirth, models.IssueDocumentAndAge)
+	request, err := jc.createIssuanceRequest(map[string]string{"firstName": "Alice"}, dateOfBirth, testValidUntil, models.IssueDocumentAndAge)
 	require.NoError(t, err)
 	require.Len(t, request.Credentials, 2)
 
@@ -85,7 +85,7 @@ func TestDocumentAndAgeScopeIssuesBothCredentials(t *testing.T) {
 func TestAgeOnlyScopeIssuesOnlyTheAgeCredential(t *testing.T) {
 	jc := newAgeJwtCreator(t, testAgeCredential)
 
-	request, err := jc.createIssuanceRequest(map[string]string{"photo": "secret"}, time.Now(), models.IssueAgeOnly)
+	request, err := jc.createIssuanceRequest(map[string]string{"photo": "secret"}, time.Now(), testValidUntil, models.IssueAgeOnly)
 	require.NoError(t, err)
 	require.Len(t, request.Credentials, 1)
 	require.Equal(t, testAgeCredential, request.Credentials[0].CredentialTypeID.String())
@@ -95,12 +95,13 @@ func TestAgeOnlyScopeIssuesOnlyTheAgeCredential(t *testing.T) {
 func TestAgeCredentialIsShorterLivedThanTheDocument(t *testing.T) {
 	jc := newAgeJwtCreator(t, testAgeCredential)
 
-	request, err := jc.createIssuanceRequest(map[string]string{}, time.Now(), models.IssueDocumentAndAge)
+	now := time.Now()
+	documentValidUntil := now.AddDate(1, 0, 0)
+	request, err := jc.createIssuanceRequest(map[string]string{}, now, documentValidUntil, models.IssueDocumentAndAge)
 	require.NoError(t, err)
 
 	document, age := request.Credentials[0], request.Credentials[1]
-	now := time.Now()
-	require.WithinDuration(t, now.AddDate(1, 0, 0), time.Time(*document.Validity), time.Minute)
+	require.WithinDuration(t, documentValidUntil, time.Time(*document.Validity), time.Second)
 	require.WithinDuration(t, now.AddDate(0, ageCredentialValidityMonths, 0), time.Time(*age.Validity), time.Minute)
 	require.True(t, time.Time(*age.Validity).Before(time.Time(*document.Validity)))
 }
@@ -109,11 +110,11 @@ func TestAgeScopeNeedsAConfiguredAgeCredential(t *testing.T) {
 	jc := newAgeJwtCreator(t, "")
 
 	for _, scope := range []models.IssuanceScope{models.IssueDocumentAndAge, models.IssueAgeOnly} {
-		_, err := jc.CreatePassportJwt(testPassport(t), scope)
+		_, err := jc.CreatePassportJwt(testPassport(t), testValidUntil, scope)
 		require.ErrorIs(t, err, errAgeCredentialNotConfigured, "scope %q", scope)
 	}
 
-	_, err := jc.CreatePassportJwt(testPassport(t), models.IssueDocument)
+	_, err := jc.CreatePassportJwt(testPassport(t), testValidUntil, models.IssueDocument)
 	require.NoError(t, err)
 }
 
@@ -121,14 +122,14 @@ func TestSignedJwtCarriesTheRequestedCredentials(t *testing.T) {
 	jc := newAgeJwtCreator(t, testAgeCredential)
 	passport := testPassport(t)
 
-	both, err := jc.CreatePassportJwt(passport, models.IssueDocumentAndAge)
+	both, err := jc.CreatePassportJwt(passport, testValidUntil, models.IssueDocumentAndAge)
 	require.NoError(t, err)
 	credentials := issuanceCredentials(t, both)
 	require.Len(t, credentials, 2)
 	require.Equal(t, testDocumentCredential, credentials[0].CredentialTypeID.String())
 	require.Equal(t, testAgeCredential, credentials[1].CredentialTypeID.String())
 
-	ageOnly, err := jc.CreatePassportJwt(passport, models.IssueAgeOnly)
+	ageOnly, err := jc.CreatePassportJwt(passport, testValidUntil, models.IssueAgeOnly)
 	require.NoError(t, err)
 	credentials = issuanceCredentials(t, ageOnly)
 	require.Len(t, credentials, 1)
@@ -141,11 +142,11 @@ func TestAgeScopeAppliesToIdCardAndDrivingLicence(t *testing.T) {
 
 	idCard := testPassport(t)
 	idCard.DocumentType = "I"
-	idCardJwt, err := jc.CreateIdCardJwt(idCard, models.IssueAgeOnly)
+	idCardJwt, err := jc.CreateIdCardJwt(idCard, testValidUntil, models.IssueAgeOnly)
 	require.NoError(t, err)
 	require.Len(t, issuanceCredentials(t, idCardJwt), 1)
 
-	edlJwt, err := jc.CreateEDLJwt(models.EDLData{DateOfBirth: dateOfBirth}, models.IssueDocumentAndAge)
+	edlJwt, err := jc.CreateEDLJwt(models.EDLData{DateOfBirth: dateOfBirth}, testValidUntil, models.IssueDocumentAndAge)
 	require.NoError(t, err)
 	require.Len(t, issuanceCredentials(t, edlJwt), 2)
 }
@@ -157,7 +158,7 @@ func TestAgeScopeAppliesToResidencePermit(t *testing.T) {
 	permit.DocumentType = "RP"
 	permit.Nationality = "UKR"
 	permit.Country = "NLD"
-	permitJwt, err := jc.CreateResidencePermitJwt(permit, models.IssueDocumentAndAge)
+	permitJwt, err := jc.CreateResidencePermitJwt(permit, testValidUntil, models.IssueDocumentAndAge)
 	require.NoError(t, err)
 	require.Len(t, issuanceCredentials(t, permitJwt), 2)
 }
@@ -167,10 +168,10 @@ func TestAgeOnlyStillChecksTheDocumentType(t *testing.T) {
 
 	idCard := testPassport(t)
 	idCard.DocumentType = "I"
-	_, err := jc.CreatePassportJwt(idCard, models.IssueAgeOnly)
+	_, err := jc.CreatePassportJwt(idCard, testValidUntil, models.IssueAgeOnly)
 	require.Error(t, err)
 
 	passport := testPassport(t)
-	_, err = jc.CreateIdCardJwt(passport, models.IssueAgeOnly)
+	_, err = jc.CreateIdCardJwt(passport, testValidUntil, models.IssueAgeOnly)
 	require.Error(t, err)
 }

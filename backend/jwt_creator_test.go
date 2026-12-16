@@ -182,7 +182,7 @@ func TestDecodeValidateJwt(t *testing.T) {
 		ActiveAuthentication: "true",
 	}
 
-	tokenString, err := jc.CreatePassportJwt(req, models.IssueDocument)
+	tokenString, err := jc.CreatePassportJwt(req, testValidUntil, models.IssueDocument)
 	require.NoError(t, err)
 	require.NotEmpty(t, tokenString)
 
@@ -293,7 +293,7 @@ func TestBatchSizeConfiguration(t *testing.T) {
 			}
 
 			// Test that the issuanceRequest has the correct batch size
-			issuanceReq, err := jc.createIssuanceRequest(passportAttributes, testPassport.DateOfBirth, models.IssueDocument)
+			issuanceReq, err := jc.createIssuanceRequest(passportAttributes, testPassport.DateOfBirth, time.Now().AddDate(1, 0, 0), models.IssueDocument)
 			require.NoError(t, err)
 			require.NotNil(t, issuanceReq)
 			require.Len(t, issuanceReq.Credentials, 1, "Should have exactly one credential request")
@@ -301,7 +301,7 @@ func TestBatchSizeConfiguration(t *testing.T) {
 				"IssuanceRequest credential should have the configured batch size")
 
 			// Create JWT and verify it can be created successfully
-			jwtString, err := jc.CreatePassportJwt(testPassport, models.IssueDocument)
+			jwtString, err := jc.CreatePassportJwt(testPassport, testValidUntil, models.IssueDocument)
 			require.NoError(t, err)
 			require.NotEmpty(t, jwtString)
 
@@ -362,7 +362,7 @@ func loadImage(t *testing.T) string {
 func requireValidIdCard(t *testing.T, data models.PassportData) {
 	jc, err := NewIrmaJwtCreator("./test-secrets/priv.pem", "passport_issuer", "pbdf-staging.pbdf.idcard", "", 25)
 	require.NoError(t, err)
-	jwt, err := jc.CreateIdCardJwt(data, models.IssueDocument)
+	jwt, err := jc.CreateIdCardJwt(data, testValidUntil, models.IssueDocument)
 	require.NoError(t, err)
 	require.NotEmpty(t, jwt)
 }
@@ -370,7 +370,7 @@ func requireValidIdCard(t *testing.T, data models.PassportData) {
 func requireInvalidIdCard(t *testing.T, data models.PassportData) {
 	jc, err := NewIrmaJwtCreator("./test-secrets/priv.pem", "passport_issuer", "pbdf-staging.pbdf.idcard", "", 25)
 	require.NoError(t, err)
-	_, err = jc.CreateIdCardJwt(data, models.IssueDocument)
+	_, err = jc.CreateIdCardJwt(data, testValidUntil, models.IssueDocument)
 	require.Error(t, err)
 }
 
@@ -454,7 +454,7 @@ func TestResidencePermitDocumentTypes(t *testing.T) {
 
 			jc, err := NewIrmaJwtCreator("./test-secrets/priv.pem", "passport_issuer", "pbdf-staging.pbdf.residencepermit", "", 25)
 			require.NoError(t, err)
-			jwt, err := jc.CreateResidencePermitJwt(data, models.IssueDocument)
+			jwt, err := jc.CreateResidencePermitJwt(data, testValidUntil, models.IssueDocument)
 			if tc.valid {
 				require.NoError(t, err)
 				require.NotEmpty(t, jwt)
@@ -468,7 +468,7 @@ func TestResidencePermitDocumentTypes(t *testing.T) {
 func requireValidPassport(t *testing.T, data models.PassportData) {
 	jc, err := NewIrmaJwtCreator("./test-secrets/priv.pem", "passport_issuer", "pbdf-staging.pbdf.passport", "", 25)
 	require.NoError(t, err)
-	jwt, err := jc.CreatePassportJwt(data, models.IssueDocument)
+	jwt, err := jc.CreatePassportJwt(data, testValidUntil, models.IssueDocument)
 	require.NoError(t, err)
 	require.NotEmpty(t, jwt)
 }
@@ -476,7 +476,7 @@ func requireValidPassport(t *testing.T, data models.PassportData) {
 func requireInvalidPassport(t *testing.T, data models.PassportData) {
 	jc, err := NewIrmaJwtCreator("./test-secrets/priv.pem", "passport_issuer", "pbdf-staging.pbdf.passport", "", 25)
 	require.NoError(t, err)
-	_, err = jc.CreatePassportJwt(data, models.IssueDocument)
+	_, err = jc.CreatePassportJwt(data, testValidUntil, models.IssueDocument)
 	require.Error(t, err)
 }
 
@@ -567,7 +567,7 @@ func TestCreateEDLJwtCategories(t *testing.T) {
 			DateOfIssue:  time.Date(2015, time.March, 1, 0, 0, 0, 0, time.UTC),
 			DateOfExpiry: time.Date(2030, time.March, 1, 0, 0, 0, 0, time.UTC),
 		}},
-	}, models.IssueDocument)
+	}, testValidUntil, models.IssueDocument)
 	require.NoError(t, err)
 
 	parsed, err := jwt.ParseWithClaims(tokenString, jwt.MapClaims{}, jwtKeyFunc)
@@ -582,4 +582,20 @@ func TestCreateEDLJwtCategories(t *testing.T) {
 	require.Equal(t, "2030-03-01", attrs["categoryBDateOfExpiry"])
 	require.Equal(t, "no", attrs["categoryC"])
 	require.Equal(t, "", attrs["categoryCDateOfExpiry"], "issued, empty")
+}
+
+func TestCreateJwtSetsCredentialValidity(t *testing.T) {
+	jc, err := NewIrmaJwtCreator("./test-secrets/priv.pem", "passport_issuer", "pbdf-staging.pbdf.residencepermit", "", 25)
+	require.NoError(t, err)
+
+	validUntil := time.Date(2030, time.June, 16, 0, 0, 0, 0, time.UTC)
+	permit := models.PassportData{DocumentType: "IR", Nationality: "SYR", Country: "NLD"}
+
+	tokenString, err := jc.CreateResidencePermitJwt(permit, validUntil, models.IssueDocument)
+	require.NoError(t, err)
+
+	parsed, err := jwt.ParseWithClaims(tokenString, jwt.MapClaims{}, jwtKeyFunc)
+	require.NoError(t, err)
+	credentials := parsed.Claims.(jwt.MapClaims)["iprequest"].(map[string]any)["request"].(map[string]any)["credentials"].([]any)
+	require.Equal(t, float64(validUntil.Unix()), credentials[0].(map[string]any)["validity"])
 }

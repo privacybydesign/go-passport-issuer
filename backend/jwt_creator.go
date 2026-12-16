@@ -18,10 +18,10 @@ import (
 )
 
 type JwtCreator interface {
-	CreatePassportJwt(passport models.PassportData, scope models.IssuanceScope) (jwt string, err error)
-	CreateEDLJwt(edl models.EDLData, scope models.IssuanceScope) (jwt string, err error)
-	CreateIdCardJwt(data models.PassportData, scope models.IssuanceScope) (jwt string, err error)
-	CreateResidencePermitJwt(data models.PassportData, scope models.IssuanceScope) (jwt string, err error)
+	CreatePassportJwt(passport models.PassportData, validUntil time.Time, scope models.IssuanceScope) (jwt string, err error)
+	CreateEDLJwt(edl models.EDLData, validUntil time.Time, scope models.IssuanceScope) (jwt string, err error)
+	CreateIdCardJwt(data models.PassportData, validUntil time.Time, scope models.IssuanceScope) (jwt string, err error)
+	CreateResidencePermitJwt(data models.PassportData, validUntil time.Time, scope models.IssuanceScope) (jwt string, err error)
 }
 
 var errAgeCredentialNotConfigured = errors.New("age credential is not configured")
@@ -61,8 +61,8 @@ type DefaultJwtCreator struct {
 	sdJwtBatchSize uint
 }
 
-func (jc *DefaultJwtCreator) createJwt(attributes map[string]string, dateOfBirth time.Time, scope models.IssuanceScope) (string, error) {
-	issuanceRequest, err := jc.createIssuanceRequest(attributes, dateOfBirth, scope)
+func (jc *DefaultJwtCreator) createJwt(attributes map[string]string, dateOfBirth, validUntil time.Time, scope models.IssuanceScope) (string, error) {
+	issuanceRequest, err := jc.createIssuanceRequest(attributes, dateOfBirth, validUntil, scope)
 	if err != nil {
 		return "", err
 	}
@@ -112,11 +112,11 @@ func passportDataAttributes(data models.PassportData) map[string]string {
 	}
 }
 
-func (jc *DefaultJwtCreator) CreatePassportJwt(passport models.PassportData, scope models.IssuanceScope) (string, error) {
+func (jc *DefaultJwtCreator) CreatePassportJwt(passport models.PassportData, validUntil time.Time, scope models.IssuanceScope) (string, error) {
 	if err := isValidPassportDocumentType(passport.DocumentType); err != nil {
 		return "", err
 	}
-	return jc.createJwt(passportDataAttributes(passport), passport.DateOfBirth, scope)
+	return jc.createJwt(passportDataAttributes(passport), passport.DateOfBirth, validUntil, scope)
 }
 
 // isValidIdCard checks the document code and that the holder is a national of
@@ -133,11 +133,11 @@ func isValidIdCard(docType, nationality, issuingState string) error {
 	return nil
 }
 
-func (jc *DefaultJwtCreator) CreateIdCardJwt(idCard models.PassportData, scope models.IssuanceScope) (string, error) {
+func (jc *DefaultJwtCreator) CreateIdCardJwt(idCard models.PassportData, validUntil time.Time, scope models.IssuanceScope) (string, error) {
 	if err := isValidIdCard(idCard.DocumentType, idCard.Nationality, idCard.Country); err != nil {
 		return "", err
 	}
-	return jc.createJwt(passportDataAttributes(idCard), idCard.DateOfBirth, scope)
+	return jc.createJwt(passportDataAttributes(idCard), idCard.DateOfBirth, validUntil, scope)
 }
 
 // RESIDENCE_PERMIT_DOCUMENT_CODES are the MRZ document codes of issued
@@ -160,14 +160,14 @@ func isValidResidencePermit(docType, nationality, issuingState string) error {
 	return nil
 }
 
-func (jc *DefaultJwtCreator) CreateResidencePermitJwt(permit models.PassportData, scope models.IssuanceScope) (string, error) {
+func (jc *DefaultJwtCreator) CreateResidencePermitJwt(permit models.PassportData, validUntil time.Time, scope models.IssuanceScope) (string, error) {
 	if err := isValidResidencePermit(permit.DocumentType, permit.Nationality, permit.Country); err != nil {
 		return "", err
 	}
-	return jc.createJwt(passportDataAttributes(permit), permit.DateOfBirth, scope)
+	return jc.createJwt(passportDataAttributes(permit), permit.DateOfBirth, validUntil, scope)
 }
 
-func (jc *DefaultJwtCreator) CreateEDLJwt(edl models.EDLData, scope models.IssuanceScope) (string, error) {
+func (jc *DefaultJwtCreator) CreateEDLJwt(edl models.EDLData, validUntil time.Time, scope models.IssuanceScope) (string, error) {
 	attributes := map[string]string{
 		"photo":                edl.Photo,
 		"documentNumber":       edl.DocumentNumber,
@@ -188,7 +188,7 @@ func (jc *DefaultJwtCreator) CreateEDLJwt(edl models.EDLData, scope models.Issua
 	}
 	maps.Copy(attributes, edlCategoryAttributes(edl.Categories))
 
-	return jc.createJwt(attributes, edl.DateOfBirth, scope)
+	return jc.createJwt(attributes, edl.DateOfBirth, validUntil, scope)
 }
 
 const EDL_CATEGORY_PREFIX = "category"
@@ -245,12 +245,13 @@ func edlCategoryAttributes(categories []models.EDLCategory) map[string]string {
 }
 
 // createIssuanceRequest creates an IRMA issuance request with the credentials
-// the scope asks for. This is a separate method to allow for easier testing
-func (jc *DefaultJwtCreator) createIssuanceRequest(attributes map[string]string, dateOfBirth time.Time, scope models.IssuanceScope) (*irma.IssuanceRequest, error) {
+// the scope asks for. The document credential expires at validUntil.
+// This is a separate method to allow for easier testing
+func (jc *DefaultJwtCreator) createIssuanceRequest(attributes map[string]string, dateOfBirth, validUntil time.Time, scope models.IssuanceScope) (*irma.IssuanceRequest, error) {
 	var credentials []*irma.CredentialRequest
 
 	if scope.IncludesDocument() {
-		validity := irma.Timestamp(time.Unix(time.Now().AddDate(1, 0, 0).Unix(), 0)) // 1 year from now
+		validity := irma.Timestamp(time.Unix(validUntil.Unix(), 0))
 
 		credentials = append(credentials, &irma.CredentialRequest{
 			CredentialTypeID: irma.NewCredentialTypeIdentifier(jc.credential),

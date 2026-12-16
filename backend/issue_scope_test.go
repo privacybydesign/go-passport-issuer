@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gmrtd/gmrtd/cms"
 	"github.com/gmrtd/gmrtd/document"
@@ -18,22 +19,22 @@ type scopeRecordingCreator struct {
 	scopes []models.IssuanceScope
 }
 
-func (c *scopeRecordingCreator) CreatePassportJwt(_ models.PassportData, scope models.IssuanceScope) (string, error) {
+func (c *scopeRecordingCreator) CreatePassportJwt(_ models.PassportData, _ time.Time, scope models.IssuanceScope) (string, error) {
 	c.scopes = append(c.scopes, scope)
 	return "test-jwt", nil
 }
 
-func (c *scopeRecordingCreator) CreateIdCardJwt(_ models.PassportData, scope models.IssuanceScope) (string, error) {
+func (c *scopeRecordingCreator) CreateIdCardJwt(_ models.PassportData, _ time.Time, scope models.IssuanceScope) (string, error) {
 	c.scopes = append(c.scopes, scope)
 	return "test-jwt", nil
 }
 
-func (c *scopeRecordingCreator) CreateResidencePermitJwt(_ models.PassportData, scope models.IssuanceScope) (string, error) {
+func (c *scopeRecordingCreator) CreateResidencePermitJwt(_ models.PassportData, _ time.Time, scope models.IssuanceScope) (string, error) {
 	c.scopes = append(c.scopes, scope)
 	return "test-jwt", nil
 }
 
-func (c *scopeRecordingCreator) CreateEDLJwt(_ models.EDLData, scope models.IssuanceScope) (string, error) {
+func (c *scopeRecordingCreator) CreateEDLJwt(_ models.EDLData, _ time.Time, scope models.IssuanceScope) (string, error) {
 	c.scopes = append(c.scopes, scope)
 	return "test-jwt", nil
 }
@@ -60,6 +61,7 @@ func documentConverter(documentType, nationality, issuingState string) fakeConve
 		DocumentType:   documentType,
 		Nationality:    nationality,
 		Country:        issuingState,
+		DateOfExpiry:   testDateOfExpiry,
 	}}
 }
 
