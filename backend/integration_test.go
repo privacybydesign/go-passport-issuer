@@ -7,6 +7,7 @@ import (
 	"go-passport-issuer/models"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/gmrtd/gmrtd/cms"
 	"github.com/gmrtd/gmrtd/document"
@@ -22,8 +23,8 @@ const TEST_HOST = "http://localhost:8081%s"
 
 // Chip data of a Dutch ID card and of a Dutch residence permit held by a
 // Syrian national. The permit carries IR, which also passes as an ID-card code.
-var testIdCardData = models.PassportData{DocumentNumber: "X", DocumentType: "I", Nationality: "NLD", Country: "NLD"}
-var testResidencePermitData = models.PassportData{DocumentNumber: "X", DocumentType: "IR", Nationality: "SYR", Country: "NLD"}
+var testIdCardData = models.PassportData{DocumentNumber: "X", DocumentType: "I", Nationality: "NLD", Country: "NLD", DateOfExpiry: testDateOfExpiry}
+var testResidencePermitData = models.PassportData{DocumentNumber: "X", DocumentType: "IR", Nationality: "SYR", Country: "NLD", DateOfExpiry: testDateOfExpiry}
 
 func TestIssueDocumentSuccessRemovesSessionID(t *testing.T) {
 	testCases := []struct {
@@ -130,6 +131,40 @@ func TestIssueWrongDocumentTypeIsRefused(t *testing.T) {
 			resp, body, _ := postJSON[map[string]any](t, url, req)
 			mustStatus(t, resp, http.StatusBadRequest, body)
 			require.Equal(t, ErrorWrongDocumentType, string(body))
+		})
+	}
+}
+
+// TestIssueExpiredDocumentIsRefused ensures that no credential is issued for a
+// document whose date of expiry has passed.
+func TestIssueExpiredDocumentIsRefused(t *testing.T) {
+	expired := time.Now().AddDate(0, 0, -2)
+	expire := func(d models.PassportData) models.PassportData {
+		d.DateOfExpiry = expired
+		return d
+	}
+	testCases := []struct {
+		name     string
+		endpoint string
+		data     models.PassportData
+	}{
+		{"Passport", PASSPORT_ISSUE_ENDPOINT, models.PassportData{DocumentNumber: "X", DocumentType: "P", Nationality: "NLD", Country: "NLD", DateOfExpiry: expired}},
+		{"IdCard", ID_CARD_ISSUE_ENDPOINT, expire(testIdCardData)},
+		{"ResidencePermit", RESIDENCE_PERMIT_ISSUE_ENDPOINT, expire(testResidencePermitData)},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			storage := NewInMemoryTokenStorage()
+			startTestServerWithConverter(t, storage, fakeConverter{passportData: &tc.data})
+
+			session, nonce := startValidation(t)
+			req := newReq(session, nonce)
+
+			url := fmt.Sprintf(TEST_HOST, tc.endpoint)
+			resp, body, _ := postJSON[map[string]any](t, url, req)
+			mustStatus(t, resp, http.StatusBadRequest, body)
+			require.Equal(t, ErrorDocumentExpired, string(body))
 		})
 	}
 }

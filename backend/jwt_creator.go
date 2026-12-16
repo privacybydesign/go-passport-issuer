@@ -16,10 +16,10 @@ import (
 )
 
 type JwtCreator interface {
-	CreatePassportJwt(passport models.PassportData) (jwt string, err error)
-	CreateEDLJwt(edl models.EDLData) (jwt string, err error)
-	CreateIdCardJwt(data models.PassportData) (jwt string, err error)
-	CreateResidencePermitJwt(data models.PassportData) (jwt string, err error)
+	CreatePassportJwt(passport models.PassportData, validUntil time.Time) (jwt string, err error)
+	CreateEDLJwt(edl models.EDLData, validUntil time.Time) (jwt string, err error)
+	CreateIdCardJwt(data models.PassportData, validUntil time.Time) (jwt string, err error)
+	CreateResidencePermitJwt(data models.PassportData, validUntil time.Time) (jwt string, err error)
 }
 
 func NewIrmaJwtCreator(privateKeyPath string,
@@ -54,8 +54,8 @@ type DefaultJwtCreator struct {
 	sdJwtBatchSize uint
 }
 
-func (jc *DefaultJwtCreator) createJwt(attributes map[string]string) (string, error) {
-	issuanceRequest := jc.createIssuanceRequest(attributes)
+func (jc *DefaultJwtCreator) createJwt(attributes map[string]string, validUntil time.Time) (string, error) {
+	issuanceRequest := jc.createIssuanceRequest(attributes, validUntil)
 
 	return irma.SignSessionRequest(
 		issuanceRequest,
@@ -100,11 +100,11 @@ func passportDataAttributes(data models.PassportData) map[string]string {
 	}
 }
 
-func (jc *DefaultJwtCreator) CreatePassportJwt(passport models.PassportData) (string, error) {
+func (jc *DefaultJwtCreator) CreatePassportJwt(passport models.PassportData, validUntil time.Time) (string, error) {
 	if err := isValidPassportDocumentType(passport.DocumentType); err != nil {
 		return "", err
 	}
-	return jc.createJwt(passportDataAttributes(passport))
+	return jc.createJwt(passportDataAttributes(passport), validUntil)
 }
 
 // isValidIdCard checks the document code and that the holder is a national of
@@ -121,11 +121,11 @@ func isValidIdCard(docType, nationality, issuingState string) error {
 	return nil
 }
 
-func (jc *DefaultJwtCreator) CreateIdCardJwt(idCard models.PassportData) (string, error) {
+func (jc *DefaultJwtCreator) CreateIdCardJwt(idCard models.PassportData, validUntil time.Time) (string, error) {
 	if err := isValidIdCard(idCard.DocumentType, idCard.Nationality, idCard.Country); err != nil {
 		return "", err
 	}
-	return jc.createJwt(passportDataAttributes(idCard))
+	return jc.createJwt(passportDataAttributes(idCard), validUntil)
 }
 
 // RESIDENCE_PERMIT_DOCUMENT_CODES are the MRZ document codes of issued
@@ -148,14 +148,14 @@ func isValidResidencePermit(docType, nationality, issuingState string) error {
 	return nil
 }
 
-func (jc *DefaultJwtCreator) CreateResidencePermitJwt(permit models.PassportData) (string, error) {
+func (jc *DefaultJwtCreator) CreateResidencePermitJwt(permit models.PassportData, validUntil time.Time) (string, error) {
 	if err := isValidResidencePermit(permit.DocumentType, permit.Nationality, permit.Country); err != nil {
 		return "", err
 	}
-	return jc.createJwt(passportDataAttributes(permit))
+	return jc.createJwt(passportDataAttributes(permit), validUntil)
 }
 
-func (jc *DefaultJwtCreator) CreateEDLJwt(edl models.EDLData) (string, error) {
+func (jc *DefaultJwtCreator) CreateEDLJwt(edl models.EDLData, validUntil time.Time) (string, error) {
 	attributes := map[string]string{
 		"photo":                edl.Photo,
 		"documentNumber":       edl.DocumentNumber,
@@ -176,7 +176,7 @@ func (jc *DefaultJwtCreator) CreateEDLJwt(edl models.EDLData) (string, error) {
 	}
 	maps.Copy(attributes, edlCategoryAttributes(edl.Categories))
 
-	return jc.createJwt(attributes)
+	return jc.createJwt(attributes, validUntil)
 }
 
 const EDL_CATEGORY_PREFIX = "category"
@@ -232,10 +232,11 @@ func edlCategoryAttributes(categories []models.EDLCategory) map[string]string {
 	return attributes
 }
 
-// createIssuanceRequest creates an IRMA issuance request with the passport data
+// createIssuanceRequest creates an IRMA issuance request for the attributes,
+// with a credential that expires at validUntil.
 // This is a separate method to allow for easier testing
-func (jc *DefaultJwtCreator) createIssuanceRequest(attributes map[string]string) *irma.IssuanceRequest {
-	validity := irma.Timestamp(time.Unix(time.Now().AddDate(1, 0, 0).Unix(), 0)) // 1 year from now
+func (jc *DefaultJwtCreator) createIssuanceRequest(attributes map[string]string, validUntil time.Time) *irma.IssuanceRequest {
+	validity := irma.Timestamp(time.Unix(validUntil.Unix(), 0))
 
 	return irma.NewIssuanceRequest([]*irma.CredentialRequest{
 		{
