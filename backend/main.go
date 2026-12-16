@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"go-passport-issuer/ageverification"
+	"go-passport-issuer/euissuer"
 	"go-passport-issuer/logging"
 	"go-passport-issuer/redis"
 	"io"
@@ -61,6 +62,7 @@ type Config struct {
 	// resolveFaceVerificationEnabled.
 	FaceVerificationEnabled *bool                   `json:"face_verification_enabled,omitempty"`
 	AgeVerification         *ageverification.Config `json:"age_verification,omitempty"`
+	EuIssuer                *euissuer.Config        `json:"eu_issuer,omitempty"`
 }
 
 type CredentialConfig struct {
@@ -194,15 +196,10 @@ func main() {
 		slog.Info("Face verification disabled")
 	}
 
-	if config.AgeVerification != nil {
-		if !faceVerification {
-			slog.Error("age verification needs face verification")
-			os.Exit(1)
-		}
-		if err := config.AgeVerification.Load(); err != nil {
-			slog.Error("failed to load the age verification signing key", "error", err)
-			os.Exit(1)
-		}
+	credentialIssuer, ageVerification, err := setupAgeVerification(config, faceVerification)
+	if err != nil {
+		slog.Error("age verification is off: it could not be set up", "error", err)
+	} else if ageVerification != nil {
 		slog.Info("Age verification enabled")
 	}
 
@@ -217,7 +214,8 @@ func main() {
 		drivingLicenceParser:   DrivingLicenceParserImpl{},
 		faceVerificationClient: faceVerificationClient,
 		regulaFaceApiPublicUrl: config.RegulaFaceApiPublicUrl,
-		ageVerification:        config.AgeVerification,
+		credentialIssuer:       credentialIssuer,
+		ageVerification:        ageVerification,
 	}
 
 	server, err := NewServer(&serverState, config.ServerConfig)
@@ -264,13 +262,34 @@ func parseConfig(data []byte) (Config, error) {
 	if err := config.Credentials.validate(); err != nil {
 		return Config{}, fmt.Errorf("invalid config: %w", err)
 	}
-	if config.AgeVerification != nil {
-		if err := config.AgeVerification.Validate(); err != nil {
-			return Config{}, fmt.Errorf("invalid config: %w", err)
-		}
-	}
 
 	return config, nil
+}
+
+// setupAgeVerification returns the issuer and settings for age verification, or
+// nothing when it is not configured. An error leaves only age verification off:
+// the other documents do not depend on it.
+func setupAgeVerification(config Config, faceVerification bool) (CredentialIssuer, *ageverification.Config, error) {
+	if config.AgeVerification == nil {
+		return nil, nil, nil
+	}
+	if err := config.AgeVerification.Validate(); err != nil {
+		return nil, nil, err
+	}
+	if !faceVerification {
+		return nil, nil, errors.New("age verification needs face verification")
+	}
+	if config.EuIssuer == nil {
+		return nil, nil, errors.New("age_verification needs an issuer: eu_issuer")
+	}
+	if err := config.EuIssuer.Validate(); err != nil {
+		return nil, nil, err
+	}
+	issuer, err := euissuer.New(*config.EuIssuer)
+	if err != nil {
+		return nil, nil, err
+	}
+	return issuer, config.AgeVerification, nil
 }
 
 // validate checks that every credential has an ID of the form
