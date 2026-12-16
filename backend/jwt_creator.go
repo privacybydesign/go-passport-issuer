@@ -16,10 +16,10 @@ import (
 )
 
 type JwtCreator interface {
-	CreatePassportJwt(passport models.PassportData) (jwt string, err error)
-	CreateEDLJwt(edl models.EDLData) (jwt string, err error)
-	CreateIdCardJwt(data models.PassportData) (jwt string, err error)
-	CreateResidencePermitJwt(data models.PassportData) (jwt string, err error)
+	CreatePassportJwt(passport models.PassportData, validUntil time.Time) (jwt string, err error)
+	CreateEDLJwt(edl models.EDLData, validUntil time.Time) (jwt string, err error)
+	CreateIdCardJwt(data models.PassportData, validUntil time.Time) (jwt string, err error)
+	CreateResidencePermitJwt(data models.PassportData, validUntil time.Time) (jwt string, err error)
 }
 
 func NewIrmaJwtCreator(privateKeyPath string,
@@ -54,8 +54,8 @@ type DefaultJwtCreator struct {
 	sdJwtBatchSize uint
 }
 
-func (jc *DefaultJwtCreator) createJwt(attributes map[string]string, dateOfExpiry time.Time) (string, error) {
-	issuanceRequest := jc.createIssuanceRequest(attributes, credentialValidity(dateOfExpiry, time.Now()))
+func (jc *DefaultJwtCreator) createJwt(attributes map[string]string, validUntil time.Time) (string, error) {
+	issuanceRequest := jc.createIssuanceRequest(attributes, validUntil)
 
 	return irma.SignSessionRequest(
 		issuanceRequest,
@@ -63,45 +63,6 @@ func (jc *DefaultJwtCreator) createJwt(attributes map[string]string, dateOfExpir
 		jc.privateKey,
 		jc.issuerId,
 	)
-}
-
-// MAX_CREDENTIAL_VALIDITY_YEARS is how long an issued credential is valid at
-// most; it is cut short when the document expires sooner.
-const MAX_CREDENTIAL_VALIDITY_YEARS = 1
-
-// endOfValidity returns the moment a document with the given date of expiry
-// stops being valid. A document is valid through its date of expiry, so that
-// is the start of the next day, in UTC, which the chip dates are parsed in.
-func endOfValidity(dateOfExpiry time.Time) time.Time {
-	y, m, d := dateOfExpiry.UTC().Date()
-	return time.Date(y, m, d+1, 0, 0, 0, 0, time.UTC)
-}
-
-// isExpired reports whether a document with the given date of expiry is no
-// longer valid at now. A zero date, an expiry the chip did not give, counts
-// as expired: the issuer does not vouch for a document it cannot date.
-func isExpired(dateOfExpiry, now time.Time) bool {
-	return !now.Before(endOfValidity(dateOfExpiry))
-}
-
-// checkNotExpired returns an error when a document with the given date of
-// expiry is no longer valid at now.
-func checkNotExpired(dateOfExpiry, now time.Time) error {
-	if isExpired(dateOfExpiry, now) {
-		return fmt.Errorf("document expired on %s", dateOfExpiry.Format(DATE_FORMAT_CYMD))
-	}
-	return nil
-}
-
-// credentialValidity returns when a credential issued at now for a document
-// with the given date of expiry expires: MAX_CREDENTIAL_VALIDITY_YEARS from
-// now, or when the document stops being valid, whichever comes first.
-func credentialValidity(dateOfExpiry, now time.Time) time.Time {
-	validity := now.AddDate(MAX_CREDENTIAL_VALIDITY_YEARS, 0, 0)
-	if end := endOfValidity(dateOfExpiry); end.Before(validity) {
-		return end
-	}
-	return validity
 }
 
 const DATE_FORMAT_CYMD = "2006-01-02"
@@ -139,11 +100,11 @@ func passportDataAttributes(data models.PassportData) map[string]string {
 	}
 }
 
-func (jc *DefaultJwtCreator) CreatePassportJwt(passport models.PassportData) (string, error) {
+func (jc *DefaultJwtCreator) CreatePassportJwt(passport models.PassportData, validUntil time.Time) (string, error) {
 	if err := isValidPassportDocumentType(passport.DocumentType); err != nil {
 		return "", err
 	}
-	return jc.createJwt(passportDataAttributes(passport), passport.DateOfExpiry)
+	return jc.createJwt(passportDataAttributes(passport), validUntil)
 }
 
 // isValidIdCard checks the document code and that the holder is a national of
@@ -160,11 +121,11 @@ func isValidIdCard(docType, nationality, issuingState string) error {
 	return nil
 }
 
-func (jc *DefaultJwtCreator) CreateIdCardJwt(idCard models.PassportData) (string, error) {
+func (jc *DefaultJwtCreator) CreateIdCardJwt(idCard models.PassportData, validUntil time.Time) (string, error) {
 	if err := isValidIdCard(idCard.DocumentType, idCard.Nationality, idCard.Country); err != nil {
 		return "", err
 	}
-	return jc.createJwt(passportDataAttributes(idCard), idCard.DateOfExpiry)
+	return jc.createJwt(passportDataAttributes(idCard), validUntil)
 }
 
 // RESIDENCE_PERMIT_DOCUMENT_CODES are the MRZ document codes of issued
@@ -187,14 +148,14 @@ func isValidResidencePermit(docType, nationality, issuingState string) error {
 	return nil
 }
 
-func (jc *DefaultJwtCreator) CreateResidencePermitJwt(permit models.PassportData) (string, error) {
+func (jc *DefaultJwtCreator) CreateResidencePermitJwt(permit models.PassportData, validUntil time.Time) (string, error) {
 	if err := isValidResidencePermit(permit.DocumentType, permit.Nationality, permit.Country); err != nil {
 		return "", err
 	}
-	return jc.createJwt(passportDataAttributes(permit), permit.DateOfExpiry)
+	return jc.createJwt(passportDataAttributes(permit), validUntil)
 }
 
-func (jc *DefaultJwtCreator) CreateEDLJwt(edl models.EDLData) (string, error) {
+func (jc *DefaultJwtCreator) CreateEDLJwt(edl models.EDLData, validUntil time.Time) (string, error) {
 	attributes := map[string]string{
 		"photo":                edl.Photo,
 		"documentNumber":       edl.DocumentNumber,
@@ -215,7 +176,7 @@ func (jc *DefaultJwtCreator) CreateEDLJwt(edl models.EDLData) (string, error) {
 	}
 	maps.Copy(attributes, edlCategoryAttributes(edl.Categories))
 
-	return jc.createJwt(attributes, edl.DateOfExpiry)
+	return jc.createJwt(attributes, validUntil)
 }
 
 const EDL_CATEGORY_PREFIX = "category"

@@ -171,19 +171,19 @@ func readBinToHex(t *testing.T, path string) string {
 
 type fakeJwtCreator struct{ jwt string }
 
-func (f fakeJwtCreator) CreatePassportJwt(_ models.PassportData) (string, error) {
+func (f fakeJwtCreator) CreatePassportJwt(_ models.PassportData, _ time.Time) (string, error) {
 	return f.jwt, nil
 }
 
-func (f fakeJwtCreator) CreateIdCardJwt(_ models.PassportData) (string, error) {
+func (f fakeJwtCreator) CreateIdCardJwt(_ models.PassportData, _ time.Time) (string, error) {
 	return f.jwt, nil
 }
 
-func (f fakeJwtCreator) CreateResidencePermitJwt(_ models.PassportData) (string, error) {
+func (f fakeJwtCreator) CreateResidencePermitJwt(_ models.PassportData, _ time.Time) (string, error) {
 	return f.jwt, nil
 }
 
-func (f fakeJwtCreator) CreateEDLJwt(_ models.EDLData) (string, error) {
+func (f fakeJwtCreator) CreateEDLJwt(_ models.EDLData, _ time.Time) (string, error) {
 	return f.jwt, nil
 }
 
@@ -208,6 +208,9 @@ func (fakeValidator) ActivePassport(_ models.ValidationRequest, _ document.Docum
 // testDateOfExpiry is a date of expiry far enough ahead for fake documents to
 // be valid.
 var testDateOfExpiry = time.Date(2035, time.June, 15, 0, 0, 0, 0, time.UTC)
+
+// testValidUntil is a credential validity for tests that create JWTs.
+var testValidUntil = time.Date(2030, time.June, 16, 0, 0, 0, 0, time.UTC)
 
 // fakeConverter returns passportData from ToPassportData, or a Dutch passport
 // when it is nil.

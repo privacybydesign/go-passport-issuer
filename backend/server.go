@@ -426,7 +426,8 @@ func handleIssueEDL(state *ServerState, w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := checkNotExpired(issuanceRequest.DateOfExpiry, time.Now()); err != nil {
+	validUntil, err := credentialValidUntil(issuanceRequest.DateOfExpiry, time.Now())
+	if err != nil {
 		respondWithErr(w, http.StatusBadRequest, ErrorDocumentExpired, ERR_DOCUMENT_EXPIRED, err,
 			"endpoint", endpoint, "session_id", request.SessionId)
 		return
@@ -447,7 +448,7 @@ func handleIssueEDL(state *ServerState, w http.ResponseWriter, r *http.Request) 
 	}
 
 	slog.Debug("Creating driving license JWT", "session_id", request.SessionId)
-	jwt, err := state.jwtCreators.DrivingLicence.CreateEDLJwt(issuanceRequest)
+	jwt, err := state.jwtCreators.DrivingLicence.CreateEDLJwt(issuanceRequest, validUntil)
 	if err != nil {
 		respondWithErr(w, http.StatusInternalServerError, ERR_JWT_CREATION, ERR_JWT_CREATION, err)
 		return
@@ -583,7 +584,8 @@ func handleIssueIdCard(state *ServerState, w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err := checkNotExpired(issuanceRequest.DateOfExpiry, time.Now()); err != nil {
+	validUntil, err := credentialValidUntil(issuanceRequest.DateOfExpiry, time.Now())
+	if err != nil {
 		respondWithErr(w, http.StatusBadRequest, ErrorDocumentExpired, ERR_DOCUMENT_EXPIRED, err,
 			"endpoint", endpoint, "session_id", request.SessionId)
 		return
@@ -600,7 +602,7 @@ func handleIssueIdCard(state *ServerState, w http.ResponseWriter, r *http.Reques
 	}
 
 	slog.Debug("Creating ID card JWT", "session_id", request.SessionId)
-	jwt, err := state.jwtCreators.IdCard.CreateIdCardJwt(issuanceRequest)
+	jwt, err := state.jwtCreators.IdCard.CreateIdCardJwt(issuanceRequest, validUntil)
 	if err != nil {
 		respondWithErr(w, http.StatusInternalServerError, ERR_JWT_CREATION, ERR_JWT_CREATION, err)
 		return
@@ -655,7 +657,8 @@ func handleIssueResidencePermit(state *ServerState, w http.ResponseWriter, r *ht
 		return
 	}
 
-	if err := checkNotExpired(issuanceRequest.DateOfExpiry, time.Now()); err != nil {
+	validUntil, err := credentialValidUntil(issuanceRequest.DateOfExpiry, time.Now())
+	if err != nil {
 		respondWithErr(w, http.StatusBadRequest, ErrorDocumentExpired, ERR_DOCUMENT_EXPIRED, err,
 			"endpoint", endpoint, "session_id", request.SessionId)
 		return
@@ -672,7 +675,7 @@ func handleIssueResidencePermit(state *ServerState, w http.ResponseWriter, r *ht
 	}
 
 	slog.Debug("Creating residence permit JWT", "session_id", request.SessionId)
-	jwt, err := state.jwtCreators.ResidencePermit.CreateResidencePermitJwt(issuanceRequest)
+	jwt, err := state.jwtCreators.ResidencePermit.CreateResidencePermitJwt(issuanceRequest, validUntil)
 	if err != nil {
 		respondWithErr(w, http.StatusInternalServerError, ERR_JWT_CREATION, ERR_JWT_CREATION, err)
 		return
@@ -727,7 +730,8 @@ func handleIssuePassport(state *ServerState, w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if err := checkNotExpired(issuanceRequest.DateOfExpiry, time.Now()); err != nil {
+	validUntil, err := credentialValidUntil(issuanceRequest.DateOfExpiry, time.Now())
+	if err != nil {
 		respondWithErr(w, http.StatusBadRequest, ErrorDocumentExpired, ERR_DOCUMENT_EXPIRED, err,
 			"endpoint", endpoint, "session_id", request.SessionId)
 		return
@@ -744,7 +748,7 @@ func handleIssuePassport(state *ServerState, w http.ResponseWriter, r *http.Requ
 	}
 
 	slog.Debug("Creating passport JWT", "session_id", request.SessionId)
-	jwt, err := state.jwtCreators.Passport.CreatePassportJwt(issuanceRequest)
+	jwt, err := state.jwtCreators.Passport.CreatePassportJwt(issuanceRequest, validUntil)
 	if err != nil {
 		respondWithErr(w, http.StatusInternalServerError, ERR_JWT_CREATION, ERR_JWT_CREATION, err)
 		return
