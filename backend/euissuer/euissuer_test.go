@@ -158,13 +158,13 @@ func TestNew_MissingFilesAreAnError(t *testing.T) {
 func TestValidate(t *testing.T) {
 	valid := validConfig(t, "https://issuer.example/credentialOfferReq2")
 	require.NoError(t, valid.Validate())
-	for _, clear := range []func(*Config){
+	for _, unset := range []func(*Config){
 		func(c *Config) { c.OrderUrl = "" },
 		func(c *Config) { c.SigningKeyPath = "" },
 		func(c *Config) { c.CertificateChainPath = "" },
 	} {
 		c := valid
-		clear(&c)
+		unset(&c)
 		require.Error(t, c.Validate())
 	}
 }
