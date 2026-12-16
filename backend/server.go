@@ -75,7 +75,7 @@ type ServerState struct {
 	// to the app by handleStartValidatePassport. Empty only when face
 	// verification is disabled for this environment.
 	regulaFaceApiPublicUrl string
-	ageVerification        *ageverification.Config
+	ageVerification        ageverification.Issuer
 }
 
 type SpaHandler struct {

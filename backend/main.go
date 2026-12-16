@@ -194,13 +194,14 @@ func main() {
 		slog.Info("Face verification disabled")
 	}
 
+	var ageIssuer ageverification.Issuer
 	if config.AgeVerification != nil {
 		if !faceVerification {
 			slog.Error("age verification needs face verification")
 			os.Exit(1)
 		}
-		if err := config.AgeVerification.Load(); err != nil {
-			slog.Error("failed to load the age verification signing key", "error", err)
+		if ageIssuer, err = ageverification.NewIssuer(*config.AgeVerification); err != nil {
+			slog.Error("failed to set up the age verification issuer", "error", err)
 			os.Exit(1)
 		}
 		slog.Info("Age verification enabled")
@@ -217,7 +218,7 @@ func main() {
 		drivingLicenceParser:   DrivingLicenceParserImpl{},
 		faceVerificationClient: faceVerificationClient,
 		regulaFaceApiPublicUrl: config.RegulaFaceApiPublicUrl,
-		ageVerification:        config.AgeVerification,
+		ageVerification:        ageIssuer,
 	}
 
 	server, err := NewServer(&serverState, config.ServerConfig)

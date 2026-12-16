@@ -74,14 +74,16 @@ The `jwt_private_key_path` should point to a valid RSA private key in PEM format
 
 The issuer refuses to start when the config has a key it doesn't know (for example an entry at the wrong level), or when a credential under `credentials` is missing or doesn't have an ID of the form `scheme.issuer.credential`.
 
-`age_verification` turns on the age verification flow and its `POST /api/age-verification` endpoint. Leave it out to keep the flow off. It needs face verification, and the EU reference issuer ([eudi-srv-web-issuing-eudiw-py](https://github.com/eu-digital-identity-wallet/eudi-srv-web-issuing-eudiw-py), v0.11.0 or later) that issues the age mdocs:
+`age_verification` turns on the age verification flow and its `POST /api/age-verification` endpoint. Leave it out to keep the flow off. It needs face verification, and an issuer that issues the age mdocs. The only issuer supported so far is the EU reference issuer ([eudi-srv-web-issuing-eudiw-py](https://github.com/eu-digital-identity-wallet/eudi-srv-web-issuing-eudiw-py), v0.11.0 or later), set up under `eu_issuer`:
 
 ```json
 "age_verification": {
-  "order_url": "https://eu-issuer.example/credentialOfferReq2",
-  "credential_configuration_id": "eu.europa.ec.eudi.age_verification_mdoc",
-  "signing_key_path": "/etc/passport-issuer/age-signing.key",
-  "certificate_chain_path": "/etc/passport-issuer/age-signing.pem"
+  "eu_issuer": {
+    "order_url": "https://eu-issuer.example/credentialOfferReq2",
+    "credential_configuration_id": "eu.europa.ec.eudi.age_verification_mdoc",
+    "signing_key_path": "/etc/passport-issuer/age-signing.key",
+    "certificate_chain_path": "/etc/passport-issuer/age-signing.pem"
+  }
 }
 ```
 

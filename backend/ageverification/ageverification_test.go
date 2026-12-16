@@ -1,9 +1,14 @@
 package ageverification
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/pem"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,8 +16,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"go-passport-issuer/ageverification/agetest"
 
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/stretchr/testify/require"
@@ -59,17 +62,47 @@ func TestOver18_ZeroDateOfBirthIsNotAdult(t *testing.T) {
 	require.False(t, AgeOver(18, time.Time{}, date(2028, 6, 15)))
 }
 
-func validConfig(t *testing.T, url string) *Config {
-	keyPath, chainPath := agetest.SigningFiles(t)
-	c := &Config{
+// signingFiles writes a fresh P-256 key and a self-signed certificate for it, so no key is kept in the repo.
+func signingFiles(t *testing.T) (keyPath, chainPath string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "go-passport-issuer-test"},
+		NotBefore:    time.Now().Add(-time.Minute),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+	}
+	cert, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+	keyDer, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	keyPath, chainPath = filepath.Join(dir, "signing.key"), filepath.Join(dir, "signing.pem")
+	require.NoError(t, os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDer}), 0o600))
+	require.NoError(t, os.WriteFile(chainPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert}), 0o600))
+	return keyPath, chainPath
+}
+
+func validEuIssuerConfig(t *testing.T, url string) EuIssuerConfig {
+	keyPath, chainPath := signingFiles(t)
+	return EuIssuerConfig{
 		OrderUrl:                  url,
 		CredentialConfigurationId: "eu.europa.ec.eudi.age_verification_mdoc",
 		SigningKeyPath:            keyPath,
 		CertificateChainPath:      chainPath,
 	}
-	require.NoError(t, c.Load())
-	return c
 }
+
+func newTestIssuer(t *testing.T, url string) Issuer {
+	issuer, err := NewIssuer(Config{EuIssuer: ptr(validEuIssuerConfig(t, url))})
+	require.NoError(t, err)
+	return issuer
+}
+
+func ptr[T any](v T) *T { return &v }
 
 const issuerOffer = `{"credential_issuer":"https://issuer.example","credential_configuration_ids":["eu.europa.ec.eudi.age_verification_mdoc"],` +
 	`"grants":{"urn:ietf:params:oauth:grant-type:pre-authorized_code":{"pre-authorized_code":"abc",` +
@@ -85,8 +118,10 @@ func TestOrder_SendsSignedRequestWithTheClaims(t *testing.T) {
 	}))
 	defer server.Close()
 
-	config := validConfig(t, server.URL)
-	_, err := config.Order(map[string]any{"age_over_18": true})
+	config := validEuIssuerConfig(t, server.URL)
+	issuer, err := NewIssuer(Config{EuIssuer: &config})
+	require.NoError(t, err)
+	_, err = issuer.Order(map[string]any{"age_over_18": true})
 	require.NoError(t, err)
 
 	certPem, err := os.ReadFile(config.CertificateChainPath)
@@ -120,7 +155,7 @@ func TestOrder_ReturnsLinksAndTxCode(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`{"credential_offer":` + issuerOffer + `,"tx_code":` + txCode + `}`))
 		}))
-		offer, err := validConfig(t, server.URL).Order(map[string]any{"age_over_18": true})
+		offer, err := newTestIssuer(t, server.URL).Order(map[string]any{"age_over_18": true})
 		server.Close()
 		require.NoError(t, err)
 		require.Equal(t, "12345", offer.TxCode)
@@ -142,7 +177,7 @@ func TestOrder_RefusedOrderIsAnError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := validConfig(t, server.URL).Order(map[string]any{"age_over_18": true})
+	_, err := newTestIssuer(t, server.URL).Order(map[string]any{"age_over_18": true})
 	require.ErrorContains(t, err, "400")
 }
 
@@ -155,35 +190,44 @@ func TestOrder_AnswerWithoutOfferOrTxCodeIsAnError(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(body))
 		}))
-		_, err := validConfig(t, server.URL).Order(map[string]any{"age_over_18": true})
+		_, err := newTestIssuer(t, server.URL).Order(map[string]any{"age_over_18": true})
 		server.Close()
 		require.Error(t, err, body)
 	}
 }
 
-func TestLoad_KeyMustMatchTheCertificate(t *testing.T) {
-	c := validConfig(t, "https://issuer.example/credentialOfferReq2")
-	c.SigningKeyPath, _ = agetest.SigningFiles(t)
-	require.ErrorContains(t, c.Load(), "certificate")
+func TestNewIssuer_KeyMustMatchTheCertificate(t *testing.T) {
+	config := validEuIssuerConfig(t, "https://issuer.example/credentialOfferReq2")
+	config.SigningKeyPath, _ = signingFiles(t)
+	_, err := NewIssuer(Config{EuIssuer: &config})
+	require.ErrorContains(t, err, "certificate")
 }
 
-func TestLoad_MissingFilesAreAnError(t *testing.T) {
-	c := validConfig(t, "https://issuer.example/credentialOfferReq2")
-	c.CertificateChainPath = filepath.Join(t.TempDir(), "missing.pem")
-	require.Error(t, c.Load())
+func TestNewIssuer_MissingFilesAreAnError(t *testing.T) {
+	config := validEuIssuerConfig(t, "https://issuer.example/credentialOfferReq2")
+	config.CertificateChainPath = filepath.Join(t.TempDir(), "missing.pem")
+	_, err := NewIssuer(Config{EuIssuer: &config})
+	require.Error(t, err)
+}
+
+func TestNewIssuer_WithoutIssuerIsAnError(t *testing.T) {
+	issuer, err := NewIssuer(Config{})
+	require.Error(t, err)
+	require.Nil(t, issuer)
 }
 
 func TestValidate(t *testing.T) {
-	valid := *validConfig(t, "https://issuer.example/credentialOfferReq2")
-	require.NoError(t, valid.Validate())
-	for _, clear := range []func(*Config){
-		func(c *Config) { c.OrderUrl = "" },
-		func(c *Config) { c.CredentialConfigurationId = "" },
-		func(c *Config) { c.SigningKeyPath = "" },
-		func(c *Config) { c.CertificateChainPath = "" },
+	valid := validEuIssuerConfig(t, "https://issuer.example/credentialOfferReq2")
+	require.NoError(t, Config{EuIssuer: &valid}.Validate())
+	require.ErrorContains(t, Config{}.Validate(), "eu_issuer")
+	for _, clear := range []func(*EuIssuerConfig){
+		func(c *EuIssuerConfig) { c.OrderUrl = "" },
+		func(c *EuIssuerConfig) { c.CredentialConfigurationId = "" },
+		func(c *EuIssuerConfig) { c.SigningKeyPath = "" },
+		func(c *EuIssuerConfig) { c.CertificateChainPath = "" },
 	} {
 		c := valid
 		clear(&c)
-		require.Error(t, c.Validate())
+		require.Error(t, Config{EuIssuer: &c}.Validate())
 	}
 }
