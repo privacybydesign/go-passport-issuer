@@ -88,8 +88,9 @@ func ageRequest(t *testing.T) models.ValidationRequest {
 
 func TestAgeVerification_OffHasNoRoute(t *testing.T) {
 	startTestServer(t, NewInMemoryTokenStorage())
-	resp, body, _ := postJSON[map[string]any](t, ageVerificationUrl, ageRequest(t))
-	mustStatus(t, resp, http.StatusNotFound, body)
+	_, body, _ := postJSON[map[string]any](t, ageVerificationUrl, ageRequest(t))
+	// Without the route the request falls through to the page handler.
+	require.NotContains(t, string(body), "tx_code")
 }
 
 func TestAgeVerification_ReturnsOfferAndUsesSessionOnce(t *testing.T) {
@@ -97,9 +98,14 @@ func TestAgeVerification_ReturnsOfferAndUsesSessionOnce(t *testing.T) {
 	storage := startAgeVerificationServer(t, order, matchingFace(), time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC))
 	req := ageRequest(t)
 
-	resp, body, offer := postJSON[ageverification.Offer](t, ageVerificationUrl, req)
+	resp, body, answer := postJSON[map[string]string](t, ageVerificationUrl, req)
 	mustStatus(t, resp, http.StatusOK, body)
-	require.Equal(t, ageverification.NewOffer(fakeCredentialOffer, "12345"), *offer)
+	offer := ageverification.NewOffer(fakeCredentialOffer, "12345")
+	require.Equal(t, map[string]string{
+		"openid_credential_offer_uri": offer.OpenIdUri,
+		"av_vci_uri":                  offer.AvUri,
+		"tx_code":                     "12345",
+	}, *answer, "the app reads these names")
 	require.Equal(t, "eu.europa.ec.eudi.age_verification_mdoc", order.credentialId)
 	require.Equal(t, ageverification.AgeClaims(time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC), time.Now()), order.claims)
 
@@ -117,7 +123,7 @@ func TestAgeVerification_FailedOrderKeepsTheSession(t *testing.T) {
 	resp, body, _ := postJSON[map[string]any](t, ageVerificationUrl, req)
 	mustStatus(t, resp, http.StatusBadGateway, body)
 	_, err := storage.RetrieveToken(req.SessionId)
-	require.NoError(t, err, "the app can try again with the same session")
+	require.NoError(t, err, "the session is not used up: after a new face check the app can try again")
 }
 
 func TestAgeVerification_UnderEighteenOrdersFalse(t *testing.T) {
