@@ -25,24 +25,21 @@ func (docWithPortraitValidator) PassivePassport(_ models.ValidationRequest, _ *c
 	return doc, nil
 }
 
-type fakeAgeIssuer struct {
-	claims map[string]any
-	called bool
-	err    error
+type fakeCredentialIssuer struct {
+	credentialId string
+	claims       map[string]any
+	called       bool
+	err          error
 }
 
-var fakeOffer = ageverification.Offer{
-	OpenIdUri: "openid-credential-offer://?credential_offer=x",
-	AvUri:     "av-vci://?credential_offer=x",
-	TxCode:    "12345",
-}
+const fakeCredentialOffer = `{"credential_issuer":"https://issuer.example"}`
 
-func (f *fakeAgeIssuer) Order(claims map[string]any) (ageverification.Offer, error) {
-	f.called, f.claims = true, claims
+func (f *fakeCredentialIssuer) Order(credentialConfigurationId string, claims map[string]any) (string, string, error) {
+	f.called, f.credentialId, f.claims = true, credentialConfigurationId, claims
 	if f.err != nil {
-		return ageverification.Offer{}, f.err
+		return "", "", f.err
 	}
-	return fakeOffer, nil
+	return fakeCredentialOffer, "12345", nil
 }
 
 type failingPassiveValidator struct{ docWithPortraitValidator }
@@ -57,11 +54,11 @@ func (failingActiveValidator) ActivePassport(_ models.ValidationRequest, _ docum
 	return false, errors.New("active authentication failed")
 }
 
-func startAgeVerificationServer(t *testing.T, order *fakeAgeIssuer, face FaceVerificationClient, dateOfBirth time.Time) TokenStorage {
+func startAgeVerificationServer(t *testing.T, order *fakeCredentialIssuer, face FaceVerificationClient, dateOfBirth time.Time) TokenStorage {
 	return startAgeVerificationServerWithValidator(t, order, face, dateOfBirth, docWithPortraitValidator{})
 }
 
-func startAgeVerificationServerWithValidator(t *testing.T, order *fakeAgeIssuer, face FaceVerificationClient, dateOfBirth time.Time, validator DocumentValidator) TokenStorage {
+func startAgeVerificationServerWithValidator(t *testing.T, order *fakeCredentialIssuer, face FaceVerificationClient, dateOfBirth time.Time, validator DocumentValidator) TokenStorage {
 	storage := NewInMemoryTokenStorage()
 	startTestServerWithState(t, &ServerState{
 		tokenStorage:           storage,
@@ -69,7 +66,8 @@ func startAgeVerificationServerWithValidator(t *testing.T, order *fakeAgeIssuer,
 		documentValidator:      validator,
 		converter:              fakeConverter{passportData: &models.PassportData{DocumentType: "P", DateOfBirth: dateOfBirth}},
 		faceVerificationClient: face,
-		ageVerification:        order,
+		credentialIssuer:       order,
+		ageVerification:        &ageverification.Config{CredentialConfigurationId: "eu.europa.ec.eudi.age_verification_mdoc"},
 	})
 	return storage
 }
@@ -95,13 +93,14 @@ func TestAgeVerification_OffHasNoRoute(t *testing.T) {
 }
 
 func TestAgeVerification_ReturnsOfferAndUsesSessionOnce(t *testing.T) {
-	order := &fakeAgeIssuer{}
+	order := &fakeCredentialIssuer{}
 	storage := startAgeVerificationServer(t, order, matchingFace(), time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC))
 	req := ageRequest(t)
 
 	resp, body, offer := postJSON[ageverification.Offer](t, ageVerificationUrl, req)
 	mustStatus(t, resp, http.StatusOK, body)
-	require.Equal(t, fakeOffer, *offer)
+	require.Equal(t, ageverification.NewOffer(fakeCredentialOffer, "12345"), *offer)
+	require.Equal(t, "eu.europa.ec.eudi.age_verification_mdoc", order.credentialId)
 	require.Equal(t, ageverification.AgeClaims(time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC), time.Now()), order.claims)
 
 	_, err := storage.RetrieveToken(req.SessionId)
@@ -111,7 +110,7 @@ func TestAgeVerification_ReturnsOfferAndUsesSessionOnce(t *testing.T) {
 }
 
 func TestAgeVerification_FailedOrderKeepsTheSession(t *testing.T) {
-	order := &fakeAgeIssuer{err: errors.New("issuer down")}
+	order := &fakeCredentialIssuer{err: errors.New("issuer down")}
 	storage := startAgeVerificationServer(t, order, matchingFace(), time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC))
 	req := ageRequest(t)
 
@@ -122,7 +121,7 @@ func TestAgeVerification_FailedOrderKeepsTheSession(t *testing.T) {
 }
 
 func TestAgeVerification_UnderEighteenOrdersFalse(t *testing.T) {
-	order := &fakeAgeIssuer{}
+	order := &fakeCredentialIssuer{}
 	startAgeVerificationServer(t, order, matchingFace(), time.Now().AddDate(-10, 0, 0))
 
 	resp, body, _ := postJSON[map[string]any](t, ageVerificationUrl, ageRequest(t))
@@ -132,7 +131,7 @@ func TestAgeVerification_UnderEighteenOrdersFalse(t *testing.T) {
 }
 
 func TestAgeVerification_FaceMismatchOrdersNothing(t *testing.T) {
-	order := &fakeAgeIssuer{}
+	order := &fakeCredentialIssuer{}
 	face := &fakeFaceClient{
 		livenessResp: &LivenessStatus{Confirmed: true},
 		matchResp:    &FaceMatchResponse{Matched: false, Similarity: 0.2},
@@ -145,7 +144,7 @@ func TestAgeVerification_FaceMismatchOrdersNothing(t *testing.T) {
 }
 
 func TestAgeVerification_FaceVerificationOffOrdersNothing(t *testing.T) {
-	order := &fakeAgeIssuer{}
+	order := &fakeCredentialIssuer{}
 	startAgeVerificationServer(t, order, nil, time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC))
 
 	resp, body, _ := postJSON[map[string]any](t, ageVerificationUrl, ageRequest(t))
@@ -154,7 +153,7 @@ func TestAgeVerification_FaceVerificationOffOrdersNothing(t *testing.T) {
 }
 
 func TestAgeVerification_NoLivenessTransactionOrdersNothing(t *testing.T) {
-	order := &fakeAgeIssuer{}
+	order := &fakeCredentialIssuer{}
 	startAgeVerificationServer(t, order, matchingFace(), time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC))
 	req := ageRequest(t)
 	req.LivenessTransactionId = ""
@@ -167,7 +166,7 @@ func TestAgeVerification_NoLivenessTransactionOrdersNothing(t *testing.T) {
 func TestAgeVerification_FailedChipCheckOrdersNothing(t *testing.T) {
 	for name, validator := range map[string]DocumentValidator{"PA": failingPassiveValidator{}, "AA": failingActiveValidator{}} {
 		t.Run(name, func(t *testing.T) {
-			order := &fakeAgeIssuer{}
+			order := &fakeCredentialIssuer{}
 			startAgeVerificationServerWithValidator(t, order, matchingFace(), time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC), validator)
 
 			resp, body, _ := postJSON[map[string]any](t, ageVerificationUrl, ageRequest(t))

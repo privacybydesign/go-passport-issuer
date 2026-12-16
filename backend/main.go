@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"go-passport-issuer/ageverification"
+	"go-passport-issuer/euissuer"
 	"go-passport-issuer/logging"
 	"go-passport-issuer/redis"
 	"io"
@@ -61,6 +62,7 @@ type Config struct {
 	// resolveFaceVerificationEnabled.
 	FaceVerificationEnabled *bool                   `json:"face_verification_enabled,omitempty"`
 	AgeVerification         *ageverification.Config `json:"age_verification,omitempty"`
+	EuIssuer                *euissuer.Config        `json:"eu_issuer,omitempty"`
 }
 
 type CredentialConfig struct {
@@ -194,14 +196,19 @@ func main() {
 		slog.Info("Face verification disabled")
 	}
 
-	var ageIssuer ageverification.Issuer
+	var credentialIssuer CredentialIssuer
+	if config.EuIssuer != nil {
+		issuer, err := euissuer.New(*config.EuIssuer)
+		if err != nil {
+			slog.Error("failed to set up the EU issuer", "error", err)
+			os.Exit(1)
+		}
+		credentialIssuer = issuer
+	}
+
 	if config.AgeVerification != nil {
 		if !faceVerification {
 			slog.Error("age verification needs face verification")
-			os.Exit(1)
-		}
-		if ageIssuer, err = ageverification.NewIssuer(*config.AgeVerification); err != nil {
-			slog.Error("failed to set up the age verification issuer", "error", err)
 			os.Exit(1)
 		}
 		slog.Info("Age verification enabled")
@@ -218,7 +225,8 @@ func main() {
 		drivingLicenceParser:   DrivingLicenceParserImpl{},
 		faceVerificationClient: faceVerificationClient,
 		regulaFaceApiPublicUrl: config.RegulaFaceApiPublicUrl,
-		ageVerification:        ageIssuer,
+		credentialIssuer:       credentialIssuer,
+		ageVerification:        config.AgeVerification,
 	}
 
 	server, err := NewServer(&serverState, config.ServerConfig)
@@ -265,9 +273,17 @@ func parseConfig(data []byte) (Config, error) {
 	if err := config.Credentials.validate(); err != nil {
 		return Config{}, fmt.Errorf("invalid config: %w", err)
 	}
+	if config.EuIssuer != nil {
+		if err := config.EuIssuer.Validate(); err != nil {
+			return Config{}, fmt.Errorf("invalid config: %w", err)
+		}
+	}
 	if config.AgeVerification != nil {
 		if err := config.AgeVerification.Validate(); err != nil {
 			return Config{}, fmt.Errorf("invalid config: %w", err)
+		}
+		if config.EuIssuer == nil {
+			return Config{}, errors.New("invalid config: age_verification needs an issuer: eu_issuer")
 		}
 	}
 

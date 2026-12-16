@@ -57,6 +57,12 @@ type ServerConfig struct {
 	EnableApiDocs bool `json:"enable_api_docs,omitempty"`
 }
 
+// CredentialIssuer orders a credential at an external issuer, such as the EU
+// reference issuer, and returns the credential offer and its one-time code.
+type CredentialIssuer interface {
+	Order(credentialConfigurationId string, claims map[string]any) (credentialOffer, txCode string, err error)
+}
+
 type ServerState struct {
 	irmaServerURL          string
 	tokenStorage           TokenStorage
@@ -75,7 +81,8 @@ type ServerState struct {
 	// to the app by handleStartValidatePassport. Empty only when face
 	// verification is disabled for this environment.
 	regulaFaceApiPublicUrl string
-	ageVerification        ageverification.Issuer
+	credentialIssuer       CredentialIssuer
+	ageVerification        *ageverification.Config
 }
 
 type SpaHandler struct {
@@ -761,14 +768,15 @@ func handleAgeVerification(state *ServerState, w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	offer, err := state.ageVerification.Order(ageverification.AgeClaims(data.DateOfBirth, time.Now()))
+	credentialOffer, txCode, err := state.credentialIssuer.Order(state.ageVerification.CredentialConfigurationId,
+		ageverification.AgeClaims(data.DateOfBirth, time.Now()))
 	if err != nil {
 		respondWithErr(w, http.StatusBadGateway, ErrorInternal, "age mdoc order failed", err, "session_id", request.SessionId)
 		return
 	}
 
 	removeSessionToken(state.tokenStorage, request.SessionId)
-	if err := writeJSON(w, http.StatusOK, offer); err != nil {
+	if err := writeJSON(w, http.StatusOK, ageverification.NewOffer(credentialOffer, txCode)); err != nil {
 		respondWithErr(w, http.StatusInternalServerError, ErrorInternal, ERR_MARSHAL, err)
 		return
 	}
