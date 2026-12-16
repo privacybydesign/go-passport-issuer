@@ -610,31 +610,6 @@ func credentialValidityClaim(t *testing.T, tokenString string) int64 {
 	return int64(credentials[0].(map[string]any)["validity"].(float64))
 }
 
-func TestCreateJwtRefusesExpiredDocuments(t *testing.T) {
-	expired := time.Now().AddDate(0, 0, -2)
-
-	jc, err := NewIrmaJwtCreator("./test-secrets/priv.pem", "passport_issuer", "pbdf-staging.pbdf.passport", 25)
-	require.NoError(t, err)
-
-	passport := models.PassportData{DocumentType: "P", Nationality: "NLD", Country: "NLD", DateOfExpiry: expired}
-	_, err = jc.CreatePassportJwt(passport)
-	require.ErrorIs(t, err, ErrDocumentExpired)
-
-	idCard := models.PassportData{DocumentType: "I", Nationality: "NLD", Country: "NLD", DateOfExpiry: expired}
-	_, err = jc.CreateIdCardJwt(idCard)
-	require.ErrorIs(t, err, ErrDocumentExpired)
-
-	permit := models.PassportData{DocumentType: "IR", Nationality: "SYR", Country: "NLD", DateOfExpiry: expired}
-	_, err = jc.CreateResidencePermitJwt(permit)
-	require.ErrorIs(t, err, ErrDocumentExpired)
-
-	_, err = jc.CreateEDLJwt(models.EDLData{DateOfExpiry: expired})
-	require.ErrorIs(t, err, ErrDocumentExpired)
-
-	_, err = jc.CreateEDLJwt(models.EDLData{})
-	require.ErrorIs(t, err, ErrDocumentExpired, "a licence without a date of expiry is refused")
-}
-
 func TestCredentialValidityFollowsDocumentExpiry(t *testing.T) {
 	jc, err := NewIrmaJwtCreator("./test-secrets/priv.pem", "passport_issuer", "pbdf-staging.pbdf.residencepermit", 25)
 	require.NoError(t, err)

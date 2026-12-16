@@ -426,7 +426,9 @@ func handleIssueEDL(state *ServerState, w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if !refuseIfExpired(w, issuanceRequest.DateOfExpiry, endpoint, request.SessionId) {
+	if err := checkNotExpired(issuanceRequest.DateOfExpiry, time.Now()); err != nil {
+		respondWithErr(w, http.StatusBadRequest, ErrorDocumentExpired, ERR_DOCUMENT_EXPIRED, err,
+			"endpoint", endpoint, "session_id", request.SessionId)
 		return
 	}
 
@@ -581,7 +583,9 @@ func handleIssueIdCard(state *ServerState, w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if !refuseIfExpired(w, issuanceRequest.DateOfExpiry, endpoint, request.SessionId) {
+	if err := checkNotExpired(issuanceRequest.DateOfExpiry, time.Now()); err != nil {
+		respondWithErr(w, http.StatusBadRequest, ErrorDocumentExpired, ERR_DOCUMENT_EXPIRED, err,
+			"endpoint", endpoint, "session_id", request.SessionId)
 		return
 	}
 
@@ -651,7 +655,9 @@ func handleIssueResidencePermit(state *ServerState, w http.ResponseWriter, r *ht
 		return
 	}
 
-	if !refuseIfExpired(w, issuanceRequest.DateOfExpiry, endpoint, request.SessionId) {
+	if err := checkNotExpired(issuanceRequest.DateOfExpiry, time.Now()); err != nil {
+		respondWithErr(w, http.StatusBadRequest, ErrorDocumentExpired, ERR_DOCUMENT_EXPIRED, err,
+			"endpoint", endpoint, "session_id", request.SessionId)
 		return
 	}
 
@@ -721,7 +727,9 @@ func handleIssuePassport(state *ServerState, w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if !refuseIfExpired(w, issuanceRequest.DateOfExpiry, endpoint, request.SessionId) {
+	if err := checkNotExpired(issuanceRequest.DateOfExpiry, time.Now()); err != nil {
+		respondWithErr(w, http.StatusBadRequest, ErrorDocumentExpired, ERR_DOCUMENT_EXPIRED, err,
+			"endpoint", endpoint, "session_id", request.SessionId)
 		return
 	}
 
@@ -1073,18 +1081,6 @@ func respondWithErr(w http.ResponseWriter, code int, responseBody string, logMsg
 }
 
 // helpers ------------
-
-// refuseIfExpired writes a 400 error:document-expired response and returns
-// false when the document's date of expiry has passed; it returns true when
-// issuance may go on.
-func refuseIfExpired(w http.ResponseWriter, dateOfExpiry time.Time, endpoint, sessionId string) bool {
-	if !isExpired(dateOfExpiry, time.Now()) {
-		return true
-	}
-	respondWithErr(w, http.StatusBadRequest, ErrorDocumentExpired, ERR_DOCUMENT_EXPIRED, ErrDocumentExpired,
-		"endpoint", endpoint, "session_id", sessionId, "date_of_expiry", dateOfExpiry.Format(DATE_FORMAT_CYMD))
-	return false
-}
 
 func writeStaticJSON(w http.ResponseWriter, b []byte) {
 	slog.Debug("Writing static JSON", "size", len(b))

@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/rsa"
-	"errors"
 	"fmt"
 	"go-passport-issuer/models"
 	"log/slog"
@@ -56,11 +55,7 @@ type DefaultJwtCreator struct {
 }
 
 func (jc *DefaultJwtCreator) createJwt(attributes map[string]string, dateOfExpiry time.Time) (string, error) {
-	now := time.Now()
-	if isExpired(dateOfExpiry, now) {
-		return "", fmt.Errorf("%w: expired on %s", ErrDocumentExpired, dateOfExpiry.Format(DATE_FORMAT_CYMD))
-	}
-	issuanceRequest := jc.createIssuanceRequest(attributes, credentialValidity(dateOfExpiry, now))
+	issuanceRequest := jc.createIssuanceRequest(attributes, credentialValidity(dateOfExpiry, time.Now()))
 
 	return irma.SignSessionRequest(
 		issuanceRequest,
@@ -69,10 +64,6 @@ func (jc *DefaultJwtCreator) createJwt(attributes map[string]string, dateOfExpir
 		jc.issuerId,
 	)
 }
-
-// ErrDocumentExpired is returned when a credential is requested for a
-// document whose date of expiry has passed.
-var ErrDocumentExpired = errors.New("document has expired")
 
 // MAX_CREDENTIAL_VALIDITY_YEARS is how long an issued credential is valid at
 // most; it is cut short when the document expires sooner.
@@ -91,6 +82,15 @@ func endOfValidity(dateOfExpiry time.Time) time.Time {
 // as expired: the issuer does not vouch for a document it cannot date.
 func isExpired(dateOfExpiry, now time.Time) bool {
 	return !now.Before(endOfValidity(dateOfExpiry))
+}
+
+// checkNotExpired returns an error when a document with the given date of
+// expiry is no longer valid at now.
+func checkNotExpired(dateOfExpiry, now time.Time) error {
+	if isExpired(dateOfExpiry, now) {
+		return fmt.Errorf("document expired on %s", dateOfExpiry.Format(DATE_FORMAT_CYMD))
+	}
+	return nil
 }
 
 // credentialValidity returns when a credential issued at now for a document
