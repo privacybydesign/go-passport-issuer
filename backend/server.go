@@ -280,10 +280,15 @@ type FaceCaptureConfigResponse struct {
 	FaceApiUrl string `json:"face_api_url" example:"https://faceapi.staging.yivi.app"`
 }
 
+type AgeVerificationConfigResponse struct {
+	Enabled bool `json:"enabled" example:"true"`
+}
+
 // @Summary Age verification availability
-// @Description 200 when age verification is on, 404 when it is off. The Yivi app offers proof of age only on 200.
+// @Description {"enabled": true} when age verification is on, 404 when it is off. The Yivi app offers proof of age only on that answer, so a passport issuer without this route, which answers unknown paths with its web page, counts as off.
 // @Tags Age Verification
-// @Success 200 "age verification is on"
+// @Produce json
+// @Success 200 {object} AgeVerificationConfigResponse
 // @Failure 404 {string} string "age verification is off"
 // @Router /age-verification-config [get]
 func handleAgeVerificationConfig(state *ServerState, w http.ResponseWriter, r *http.Request) {
@@ -291,7 +296,7 @@ func handleAgeVerificationConfig(state *ServerState, w http.ResponseWriter, r *h
 		http.Error(w, "age verification is off", http.StatusNotFound)
 		return
 	}
-	w.WriteHeader(http.StatusOK)
+	_ = writeJSON(w, http.StatusOK, AgeVerificationConfigResponse{Enabled: true})
 }
 
 // handleFaceCaptureConfig serves the configuration the liveness capture page

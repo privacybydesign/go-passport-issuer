@@ -23,14 +23,20 @@ const docTemplate = `{
     "paths": {
         "/age-verification-config": {
             "get": {
-                "description": "200 when age verification is on, 404 when it is off. The Yivi app offers proof of age only on 200.",
+                "description": "{\"enabled\": true} when age verification is on, 404 when it is off. The Yivi app offers proof of age only on that answer, so a passport issuer without this route, which answers unknown paths with its web page, counts as off.",
+                "produces": [
+                    "application/json"
+                ],
                 "tags": [
                     "Age Verification"
                 ],
                 "summary": "Age verification availability",
                 "responses": {
                     "200": {
-                        "description": "age verification is on"
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AgeVerificationConfigResponse"
+                        }
                     },
                     "404": {
                         "description": "age verification is off",
@@ -391,6 +397,15 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "main.AgeVerificationConfigResponse": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
         "main.FaceCaptureConfigResponse": {
             "type": "object",
             "properties": {

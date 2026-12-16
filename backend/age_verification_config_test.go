@@ -91,6 +91,10 @@ func TestAgeVerificationConfigWhenOn(t *testing.T) {
 	handleAgeVerificationConfig(&ServerState{ageVerification: &ageverification.Config{}}, rec,
 		httptest.NewRequest(http.MethodGet, "/api/age-verification-config", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	// The app counts only this body as on: a passport issuer without this route
+	// answers unknown paths with its web page, also with 200.
+	require.JSONEq(t, `{"enabled": true}`, rec.Body.String())
 }
 
 func TestAgeVerificationConfigNotFoundWhenOff(t *testing.T) {
@@ -107,10 +111,12 @@ func TestAgeVerificationConfigRouteIsGetOnly(t *testing.T) {
 	get := httptest.NewRecorder()
 	srv.server.Handler.ServeHTTP(get, httptest.NewRequest(http.MethodGet, "/api/age-verification-config", nil))
 	require.Equal(t, http.StatusOK, get.Code)
+	require.Contains(t, get.Body.String(), "enabled")
 
+	// POST falls through to the page handler, so it is not answered with the config.
 	post := httptest.NewRecorder()
 	srv.server.Handler.ServeHTTP(post, httptest.NewRequest(http.MethodPost, "/api/age-verification-config", nil))
-	require.Equal(t, http.StatusNotFound, post.Code, "POST falls through to the SPA catch-all")
+	require.NotContains(t, post.Body.String(), "enabled")
 
 	off, err := NewServer(&ServerState{}, ServerConfig{})
 	require.NoError(t, err)
