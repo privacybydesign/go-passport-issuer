@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/gmrtd/gmrtd/cms"
@@ -196,7 +197,7 @@ func main() {
 		slog.Info("Face verification disabled")
 	}
 
-	credentialIssuer, ageVerification, err := setupAgeVerification(config, faceVerification)
+	credentialIssuer, ageVerification, err := setupAgeVerification(config, faceVerification, os.Getenv("AGE_VERIFICATION_ENABLED"))
 	switch {
 	case err != nil:
 		slog.Error("age verification is off: it could not be set up", "error", err)
@@ -270,11 +271,21 @@ func parseConfig(data []byte) (Config, error) {
 }
 
 // setupAgeVerification returns the issuer and settings for age verification, or
-// nothing when it is not configured or switched off. An error leaves only age verification off:
+// nothing when it is not configured or switched off. The switch is
+// AGE_VERIFICATION_ENABLED, set per environment in the ops repo; unset means on. An error leaves only age verification off:
 // the other documents do not depend on it.
-func setupAgeVerification(config Config, faceVerification bool) (CredentialIssuer, *ageverification.Config, error) {
-	if config.AgeVerification == nil || !config.AgeVerification.IsEnabled() {
+func setupAgeVerification(config Config, faceVerification bool, enabled string) (CredentialIssuer, *ageverification.Config, error) {
+	if config.AgeVerification == nil {
 		return nil, nil, nil
+	}
+	if enabled != "" {
+		on, err := strconv.ParseBool(enabled)
+		if err != nil {
+			return nil, nil, fmt.Errorf("AGE_VERIFICATION_ENABLED must be true or false: %w", err)
+		}
+		if !on {
+			return nil, nil, nil
+		}
 	}
 	if err := config.AgeVerification.Validate(); err != nil {
 		return nil, nil, err

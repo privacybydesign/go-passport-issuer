@@ -30,13 +30,6 @@ func TestParseConfig_AgeVerificationOn(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "eu.europa.ec.eudi.age_verification_mdoc", config.AgeVerification.CredentialConfigurationId)
 	require.Equal(t, "https://issuer.example/credentialOfferReq2", config.EuIssuer.OrderUrl)
-	require.True(t, config.AgeVerification.IsEnabled(), "without enabled, a configured age verification is on")
-}
-
-func TestParseConfig_AgeVerificationSwitchedOff(t *testing.T) {
-	config, err := parseConfig([]byte(`{"credentials": ` + validCredentials + `, "age_verification": {"enabled": false}}`))
-	require.NoError(t, err, "switched off, the order settings are not needed")
-	require.False(t, config.AgeVerification.IsEnabled())
 }
 
 func ageConfig(eu *euissuer.Config) Config {
@@ -47,16 +40,27 @@ func ageConfig(eu *euissuer.Config) Config {
 }
 
 func TestSetupAgeVerification_OffWhenNotConfigured(t *testing.T) {
-	issuer, ageVerification, err := setupAgeVerification(Config{}, true)
+	issuer, ageVerification, err := setupAgeVerification(Config{}, true, "")
 	require.NoError(t, err)
 	require.True(t, issuer == nil)
 	require.Nil(t, ageVerification)
 }
 
 func TestSetupAgeVerification_SwitchedOffNeedsNoSettings(t *testing.T) {
-	off := false
-	issuer, ageVerification, err := setupAgeVerification(Config{AgeVerification: &ageverification.Config{Enabled: &off}}, false)
+	issuer, ageVerification, err := setupAgeVerification(Config{AgeVerification: &ageverification.Config{}}, false, "false")
 	require.NoError(t, err)
+	require.True(t, issuer == nil)
+	require.Nil(t, ageVerification)
+}
+
+func TestSetupAgeVerification_SwitchedOnStillChecksTheSettings(t *testing.T) {
+	_, _, err := setupAgeVerification(ageConfig(nil), true, "true")
+	require.ErrorContains(t, err, "eu_issuer")
+}
+
+func TestSetupAgeVerification_UnknownSwitchValueLeavesItOff(t *testing.T) {
+	issuer, ageVerification, err := setupAgeVerification(ageConfig(nil), true, "off")
+	require.ErrorContains(t, err, "AGE_VERIFICATION_ENABLED")
 	require.True(t, issuer == nil)
 	require.Nil(t, ageVerification)
 }
@@ -78,7 +82,7 @@ func TestSetupAgeVerification_ProblemsLeaveItOff(t *testing.T) {
 		"unreadable key":        {ageConfig(unreadable), true, "missing.pem"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			issuer, ageVerification, err := setupAgeVerification(tc.config, tc.faceVerification)
+			issuer, ageVerification, err := setupAgeVerification(tc.config, tc.faceVerification, "")
 			require.ErrorContains(t, err, tc.err)
 			require.True(t, issuer == nil, "a nil interface, not a typed nil")
 			require.Nil(t, ageVerification)

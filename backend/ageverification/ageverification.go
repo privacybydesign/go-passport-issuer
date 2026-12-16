@@ -10,12 +10,7 @@ import (
 // Config is the age_verification section of the config file: which credential
 // to order from the issuer.
 type Config struct {
-	Enabled                   *bool  `json:"enabled,omitempty"`
 	CredentialConfigurationId string `json:"credential_configuration_id"`
-}
-
-func (c Config) IsEnabled() bool {
-	return c.Enabled == nil || *c.Enabled
 }
 
 func (c Config) Validate() error {

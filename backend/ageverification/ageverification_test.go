@@ -66,13 +66,6 @@ func TestNewOffer_LinksCarryTheOfferAndNotTheCode(t *testing.T) {
 	require.NotContains(t, offer.OpenIdUri, "12345")
 }
 
-func TestIsEnabled(t *testing.T) {
-	on, off := true, false
-	require.True(t, Config{}.IsEnabled(), "without enabled, age verification is on")
-	require.True(t, Config{Enabled: &on}.IsEnabled())
-	require.False(t, Config{Enabled: &off}.IsEnabled())
-}
-
 func TestValidate(t *testing.T) {
 	require.NoError(t, Config{CredentialConfigurationId: "eu.europa.ec.eudi.age_verification_mdoc"}.Validate())
 	require.ErrorContains(t, Config{}.Validate(), "credential_configuration_id")
