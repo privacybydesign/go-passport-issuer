@@ -35,6 +35,11 @@ const ErrorInternal = "error:internal"
 // type the endpoint issues, such as a residence permit sent to issue-id-card.
 const ErrorWrongDocumentType = "error:wrong-document-type"
 const ERR_WRONG_DOCUMENT_TYPE = "document is not of the type this endpoint issues"
+
+// ErrorDocumentExpired is the response body when an issuance endpoint is sent
+// a document whose date of expiry has passed.
+const ErrorDocumentExpired = "error:document-expired"
+const ERR_DOCUMENT_EXPIRED = "document has expired"
 const ERR_MARSHAL = "failed to marshal response message"
 const ERR_FAILED_BODY_CLOSE = "failed to close request body: %v"
 const ERR_ISSUANCE_CONVERT = "failed to convert to issuance request"
@@ -374,8 +379,8 @@ func handleVerifyDrivingLicence(state *ServerState, w http.ResponseWriter, r *ht
 
 	slog.Debug("Driving license verification completed", "active_auth", activeRes, "session_id", request.SessionId)
 
-	isExpired := doc.Dg1.DateOfExpiry.Before(time.Now())
-	slog.Debug("Checking expiry", "is_expired", isExpired, "expiry_date", doc.Dg1.DateOfExpiry)
+	expired := isExpired(doc.Dg1.DateOfExpiry, time.Now())
+	slog.Debug("Checking expiry", "is_expired", expired, "expiry_date", doc.Dg1.DateOfExpiry)
 
 	// Optional face matching against the live face from the liveness session.
 	// Advisory only for verification; skipped entirely when face verification
@@ -400,7 +405,7 @@ func handleVerifyDrivingLicence(state *ServerState, w http.ResponseWriter, r *ht
 	response := VerificationResponse{
 		AuthenticContent: true,
 		AuthenticChip:    activeRes,
-		IsExpired:        isExpired,
+		IsExpired:        expired,
 		FaceMatch:        faceMatch,
 	}
 
@@ -418,7 +423,7 @@ func handleVerifyDrivingLicence(state *ServerState, w http.ResponseWriter, r *ht
 
 // handleIssueEDL verifies and issues driving licence credential
 // @Summary Verify and issue driving licence credential
-// @Description Verifies the Electronic Driving Licence (EDL) and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG13) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.
+// @Description Verifies the Electronic Driving Licence (EDL) and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. A document whose date of expiry has passed is refused with 400 error:document-expired; the credential expires one year after issuance or when the document expires, whichever is first. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG13) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.
 // @Tags Driving Licence
 // @Accept json
 // @Produce json
@@ -451,6 +456,13 @@ func handleIssueEDL(state *ServerState, w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	validUntil, err := credentialValidUntil(issuanceRequest.DateOfExpiry, time.Now())
+	if err != nil {
+		respondWithErr(w, http.StatusBadRequest, ErrorDocumentExpired, ERR_DOCUMENT_EXPIRED, err,
+			"endpoint", endpoint, "session_id", request.SessionId)
+		return
+	}
+
 	// Face verification before issuance (fail-closed when Regula is configured).
 	// Uses the original DG6 chip image (not the display PNG) for matching.
 	var edlImage string
@@ -466,7 +478,7 @@ func handleIssueEDL(state *ServerState, w http.ResponseWriter, r *http.Request) 
 	}
 
 	slog.Debug("Creating driving license JWT", "session_id", request.SessionId)
-	jwt, err := state.jwtCreators.DrivingLicence.CreateEDLJwt(issuanceRequest)
+	jwt, err := state.jwtCreators.DrivingLicence.CreateEDLJwt(issuanceRequest, validUntil)
 	if err != nil {
 		respondWithErr(w, http.StatusInternalServerError, ERR_JWT_CREATION, ERR_JWT_CREATION, err)
 		return
@@ -516,8 +528,8 @@ func handleVerifyPassport(state *ServerState, w http.ResponseWriter, r *http.Req
 	}
 
 	// check expired
-	isExpired := passportData.DateOfExpiry.Before(time.Now())
-	slog.Debug("Checking passport expiry", "is_expired", isExpired, "expiry_date", passportData.DateOfExpiry)
+	expired := isExpired(passportData.DateOfExpiry, time.Now())
+	slog.Debug("Checking passport expiry", "is_expired", expired, "expiry_date", passportData.DateOfExpiry)
 
 	// Optional face matching against the live face from the liveness session.
 	// Advisory only for verification; skipped entirely when face verification
@@ -544,7 +556,7 @@ func handleVerifyPassport(state *ServerState, w http.ResponseWriter, r *http.Req
 	response := VerificationResponse{
 		AuthenticContent: true,
 		AuthenticChip:    activeAuth,
-		IsExpired:        isExpired,
+		IsExpired:        expired,
 		FaceMatch:        faceMatch,
 	}
 
@@ -562,7 +574,7 @@ func handleVerifyPassport(state *ServerState, w http.ResponseWriter, r *http.Req
 
 // handleIssueIdCard verifies and issues ID card credential
 // @Summary Verify and issue ID card credential
-// @Description Verifies the ID card and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. The document code must start with I and the holder must be a national of the issuing state, so a residence permit is refused with 400 error:wrong-document-type. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG15) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.
+// @Description Verifies the ID card and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. A document whose date of expiry has passed is refused with 400 error:document-expired; the credential expires one year after issuance or when the document expires, whichever is first. The document code must start with I and the holder must be a national of the issuing state, so a residence permit is refused with 400 error:wrong-document-type. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG15) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.
 // @Tags ID Card
 // @Accept json
 // @Produce json
@@ -602,6 +614,13 @@ func handleIssueIdCard(state *ServerState, w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	validUntil, err := credentialValidUntil(issuanceRequest.DateOfExpiry, time.Now())
+	if err != nil {
+		respondWithErr(w, http.StatusBadRequest, ErrorDocumentExpired, ERR_DOCUMENT_EXPIRED, err,
+			"endpoint", endpoint, "session_id", request.SessionId)
+		return
+	}
+
 	// Face verification before issuance (fail-closed when Regula is configured).
 	// Uses the original DG2 chip image (not the display PNG) for matching.
 	idCardImage, imgErr := images.RawDG2ImageBase64(doc.Mf.Lds1.Dg2)
@@ -613,7 +632,7 @@ func handleIssueIdCard(state *ServerState, w http.ResponseWriter, r *http.Reques
 	}
 
 	slog.Debug("Creating ID card JWT", "session_id", request.SessionId)
-	jwt, err := state.jwtCreators.IdCard.CreateIdCardJwt(issuanceRequest)
+	jwt, err := state.jwtCreators.IdCard.CreateIdCardJwt(issuanceRequest, validUntil)
 	if err != nil {
 		respondWithErr(w, http.StatusInternalServerError, ERR_JWT_CREATION, ERR_JWT_CREATION, err)
 		return
@@ -628,7 +647,7 @@ func handleIssueIdCard(state *ServerState, w http.ResponseWriter, r *http.Reques
 
 // handleIssueResidencePermit verifies and issues residence permit credential
 // @Summary Verify and issue residence permit credential
-// @Description Verifies the residence permit and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. The document code must be one of a residence permit (such as IR, AR or RP), and the holder must not be a national of the issuing state; otherwise issuance is refused with 400 error:wrong-document-type. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG15) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.
+// @Description Verifies the residence permit and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. A document whose date of expiry has passed is refused with 400 error:document-expired; the credential expires one year after issuance or when the document expires, whichever is first. The document code must be one of a residence permit (such as IR, AR or RP), and the holder must not be a national of the issuing state; otherwise issuance is refused with 400 error:wrong-document-type. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG15) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.
 // @Tags Residence Permit
 // @Accept json
 // @Produce json
@@ -668,6 +687,13 @@ func handleIssueResidencePermit(state *ServerState, w http.ResponseWriter, r *ht
 		return
 	}
 
+	validUntil, err := credentialValidUntil(issuanceRequest.DateOfExpiry, time.Now())
+	if err != nil {
+		respondWithErr(w, http.StatusBadRequest, ErrorDocumentExpired, ERR_DOCUMENT_EXPIRED, err,
+			"endpoint", endpoint, "session_id", request.SessionId)
+		return
+	}
+
 	// Face verification before issuance (fail-closed when Regula is configured).
 	// Uses the original DG2 chip image (not the display PNG) for matching.
 	permitImage, imgErr := images.RawDG2ImageBase64(doc.Mf.Lds1.Dg2)
@@ -679,7 +705,7 @@ func handleIssueResidencePermit(state *ServerState, w http.ResponseWriter, r *ht
 	}
 
 	slog.Debug("Creating residence permit JWT", "session_id", request.SessionId)
-	jwt, err := state.jwtCreators.ResidencePermit.CreateResidencePermitJwt(issuanceRequest)
+	jwt, err := state.jwtCreators.ResidencePermit.CreateResidencePermitJwt(issuanceRequest, validUntil)
 	if err != nil {
 		respondWithErr(w, http.StatusInternalServerError, ERR_JWT_CREATION, ERR_JWT_CREATION, err)
 		return
@@ -694,7 +720,7 @@ func handleIssueResidencePermit(state *ServerState, w http.ResponseWriter, r *ht
 
 // handleIssuePassport verifies and issues passport credential
 // @Summary Verify and issue passport credential
-// @Description Verifies the passport and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG15) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.
+// @Description Verifies the passport and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. A document whose date of expiry has passed is refused with 400 error:document-expired; the credential expires one year after issuance or when the document expires, whichever is first. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG15) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.
 // @Tags Passport
 // @Accept json
 // @Produce json
@@ -734,6 +760,13 @@ func handleIssuePassport(state *ServerState, w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	validUntil, err := credentialValidUntil(issuanceRequest.DateOfExpiry, time.Now())
+	if err != nil {
+		respondWithErr(w, http.StatusBadRequest, ErrorDocumentExpired, ERR_DOCUMENT_EXPIRED, err,
+			"endpoint", endpoint, "session_id", request.SessionId)
+		return
+	}
+
 	// Face verification before issuance (fail-closed when Regula is configured).
 	// Uses the original DG2 chip image (not the display PNG) for matching.
 	passportImage, imgErr := images.RawDG2ImageBase64(doc.Mf.Lds1.Dg2)
@@ -745,7 +778,7 @@ func handleIssuePassport(state *ServerState, w http.ResponseWriter, r *http.Requ
 	}
 
 	slog.Debug("Creating passport JWT", "session_id", request.SessionId)
-	jwt, err := state.jwtCreators.Passport.CreatePassportJwt(issuanceRequest)
+	jwt, err := state.jwtCreators.Passport.CreatePassportJwt(issuanceRequest, validUntil)
 	if err != nil {
 		respondWithErr(w, http.StatusInternalServerError, ERR_JWT_CREATION, ERR_JWT_CREATION, err)
 		return

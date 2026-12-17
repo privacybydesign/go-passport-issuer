@@ -95,7 +95,7 @@ const docTemplate = `{
         },
         "/issue-driving-licence": {
             "post": {
-                "description": "Verifies the Electronic Driving Licence (EDL) and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG13) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.",
+                "description": "Verifies the Electronic Driving Licence (EDL) and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. A document whose date of expiry has passed is refused with 400 error:document-expired; the credential expires one year after issuance or when the document expires, whichever is first. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG13) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.",
                 "consumes": [
                     "application/json"
                 ],
@@ -141,7 +141,7 @@ const docTemplate = `{
         },
         "/issue-id-card": {
             "post": {
-                "description": "Verifies the ID card and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. The document code must start with I and the holder must be a national of the issuing state, so a residence permit is refused with 400 error:wrong-document-type. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG15) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.",
+                "description": "Verifies the ID card and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. A document whose date of expiry has passed is refused with 400 error:document-expired; the credential expires one year after issuance or when the document expires, whichever is first. The document code must start with I and the holder must be a national of the issuing state, so a residence permit is refused with 400 error:wrong-document-type. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG15) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.",
                 "consumes": [
                     "application/json"
                 ],
@@ -187,7 +187,7 @@ const docTemplate = `{
         },
         "/issue-passport": {
             "post": {
-                "description": "Verifies the passport and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG15) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.",
+                "description": "Verifies the passport and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. A document whose date of expiry has passed is refused with 400 error:document-expired; the credential expires one year after issuance or when the document expires, whichever is first. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG15) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.",
                 "consumes": [
                     "application/json"
                 ],
@@ -233,7 +233,7 @@ const docTemplate = `{
         },
         "/issue-residence-permit": {
             "post": {
-                "description": "Verifies the residence permit and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. The document code must be one of a residence permit (such as IR, AR or RP), and the holder must not be a national of the issuing state; otherwise issuance is refused with 400 error:wrong-document-type. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG15) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.",
+                "description": "Verifies the residence permit and issues an IRMA credential. Returns a JWT that can be used with the IRMA server to obtain the credential. A document whose date of expiry has passed is refused with 400 error:document-expired; the credential expires one year after issuance or when the document expires, whichever is first. The document code must be one of a residence permit (such as IR, AR or RP), and the holder must not be a national of the issuing state; otherwise issuance is refused with 400 error:wrong-document-type. Passive authentication (SOD signature) is always mandatory. Active authentication (chip challenge-response) is mandatory when the chip supports it: if the chip carries an AA public key (DG15) the request must include a valid nonce and aa_signature, otherwise issuance is rejected with 400.",
                 "consumes": [
                     "application/json"
                 ],
