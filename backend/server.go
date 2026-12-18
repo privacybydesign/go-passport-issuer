@@ -199,11 +199,13 @@ func NewServer(state *ServerState, config ServerConfig) (*Server, error) {
 		handleFaceCaptureConfig(state, w, r)
 	}).Methods(http.MethodGet)
 
-	if state.ageVerification != nil {
-		router.HandleFunc("/api/age-verification", func(w http.ResponseWriter, r *http.Request) {
-			handleAgeVerification(state, w, r)
-		}).Methods(http.MethodPost)
-	}
+	router.HandleFunc("/api/age-verification-config", func(w http.ResponseWriter, r *http.Request) {
+		handleAgeVerificationConfig(state, w, r)
+	}).Methods(http.MethodGet)
+
+	router.HandleFunc("/api/age-verification", func(w http.ResponseWriter, r *http.Request) {
+		handleAgeVerification(state, w, r)
+	}).Methods(http.MethodPost)
 
 	router.HandleFunc("/.well-known/apple-app-site-association", HandleAssaRequest).Methods(http.MethodGet)
 	router.HandleFunc("/apple-app-site-association", HandleAssaRequest).Methods(http.MethodGet)
@@ -279,6 +281,25 @@ type HealthResponse struct {
 type FaceCaptureConfigResponse struct {
 	// Browser-reachable origin of the Regula Face API
 	FaceApiUrl string `json:"face_api_url" example:"https://faceapi.staging.yivi.app"`
+}
+
+type AgeVerificationConfigResponse struct {
+	Enabled bool `json:"enabled" example:"true"`
+}
+
+// @Summary Age verification availability
+// @Description {"enabled": true} when age verification is on, 404 when it is off. The Yivi app offers proof of age only on that answer, so a passport issuer without this route, which answers unknown paths with its web page, counts as off.
+// @Tags Age Verification
+// @Produce json
+// @Success 200 {object} AgeVerificationConfigResponse
+// @Failure 404 {string} string "age verification is off"
+// @Router /age-verification-config [get]
+func handleAgeVerificationConfig(state *ServerState, w http.ResponseWriter, r *http.Request) {
+	if state.ageVerification == nil {
+		http.Error(w, "age verification is off", http.StatusNotFound)
+		return
+	}
+	_ = writeJSON(w, http.StatusOK, AgeVerificationConfigResponse{Enabled: true})
 }
 
 // handleFaceCaptureConfig serves the configuration the liveness capture page
@@ -774,6 +795,11 @@ func handleAgeVerification(state *ServerState, w http.ResponseWriter, r *http.Re
 	const endpoint = "age-verification"
 	slog.Info("Received request", "endpoint", endpoint)
 
+	if state.ageVerification == nil {
+		http.Error(w, "age verification is off", http.StatusNotFound)
+		return
+	}
+
 	// The passport flow skips the face check when face verification is off; age mdocs never do.
 	if !state.faceVerificationEnabled() {
 		respondWithErr(w, http.StatusInternalServerError, ErrorInternal, "age verification needs face verification", nil)
@@ -790,6 +816,12 @@ func handleAgeVerification(state *ServerState, w http.ResponseWriter, r *http.Re
 	data, err := state.converter.ToPassportData(doc, activeAuth)
 	if err != nil {
 		respondWithErr(w, http.StatusInternalServerError, ErrorInternal, ERR_ISSUANCE_CONVERT, err)
+		return
+	}
+
+	if isExpired(data.DateOfExpiry, time.Now()) {
+		respondWithErr(w, http.StatusBadRequest, ErrorDocumentExpired, ERR_DOCUMENT_EXPIRED, nil,
+			"endpoint", endpoint, "session_id", request.SessionId)
 		return
 	}
 

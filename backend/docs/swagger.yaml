@@ -1,5 +1,11 @@
 basePath: /api
 definitions:
+  main.AgeVerificationConfigResponse:
+    properties:
+      enabled:
+        example: true
+        type: boolean
+    type: object
   main.FaceCaptureConfigResponse:
     properties:
       face_api_url:
@@ -125,6 +131,26 @@ info:
   title: Go Passport Issuer API
   version: "1.0"
 paths:
+  /age-verification-config:
+    get:
+      description: '{"enabled": true} when age verification is on, 404 when it is
+        off. The Yivi app offers proof of age only on that answer, so a passport issuer
+        without this route, which answers unknown paths with its web page, counts
+        as off.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.AgeVerificationConfigResponse'
+        "404":
+          description: age verification is off
+          schema:
+            type: string
+      summary: Age verification availability
+      tags:
+      - Age Verification
   /face-capture-config:
     get:
       description: Returns the browser-reachable Regula Face API origin used by the
