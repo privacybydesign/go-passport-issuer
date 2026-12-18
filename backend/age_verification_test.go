@@ -90,11 +90,13 @@ func ageRequest(t *testing.T) models.ValidationRequest {
 	return req
 }
 
-func TestAgeVerification_OffHasNoRoute(t *testing.T) {
+// Not the web page with 200: an app that still shows proof of age when the
+// switch goes off gets a clear error instead of a parse error.
+func TestAgeVerification_OffAnswersNotFound(t *testing.T) {
 	startTestServer(t, NewInMemoryTokenStorage())
-	_, body, _ := postJSON[map[string]any](t, ageVerificationUrl, ageRequest(t))
-	// Without the route the request falls through to the page handler.
-	require.NotContains(t, string(body), "tx_code")
+	resp, body, _ := postJSON[map[string]any](t, ageVerificationUrl, ageRequest(t))
+	mustStatus(t, resp, http.StatusNotFound, body)
+	require.Equal(t, "age verification is off\n", string(body))
 }
 
 func TestAgeVerification_ReturnsOfferAndUsesSessionOnce(t *testing.T) {

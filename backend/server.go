@@ -203,11 +203,9 @@ func NewServer(state *ServerState, config ServerConfig) (*Server, error) {
 		handleAgeVerificationConfig(state, w, r)
 	}).Methods(http.MethodGet)
 
-	if state.ageVerification != nil {
-		router.HandleFunc("/api/age-verification", func(w http.ResponseWriter, r *http.Request) {
-			handleAgeVerification(state, w, r)
-		}).Methods(http.MethodPost)
-	}
+	router.HandleFunc("/api/age-verification", func(w http.ResponseWriter, r *http.Request) {
+		handleAgeVerification(state, w, r)
+	}).Methods(http.MethodPost)
 
 	router.HandleFunc("/.well-known/apple-app-site-association", HandleAssaRequest).Methods(http.MethodGet)
 	router.HandleFunc("/apple-app-site-association", HandleAssaRequest).Methods(http.MethodGet)
@@ -796,6 +794,11 @@ func handleAgeVerification(state *ServerState, w http.ResponseWriter, r *http.Re
 
 	const endpoint = "age-verification"
 	slog.Info("Received request", "endpoint", endpoint)
+
+	if state.ageVerification == nil {
+		http.Error(w, "age verification is off", http.StatusNotFound)
+		return
+	}
 
 	// The passport flow skips the face check when face verification is off; age mdocs never do.
 	if !state.faceVerificationEnabled() {
