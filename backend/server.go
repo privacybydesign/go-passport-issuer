@@ -816,6 +816,12 @@ func handleAgeVerification(state *ServerState, w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	if isExpired(data.DateOfExpiry, time.Now()) {
+		respondWithErr(w, http.StatusBadRequest, ErrorDocumentExpired, ERR_DOCUMENT_EXPIRED, nil,
+			"endpoint", endpoint, "session_id", request.SessionId)
+		return
+	}
+
 	portrait, imgErr := images.RawDG2ImageBase64(doc.Mf.Lds1.Dg2)
 	if imgErr != nil {
 		slog.Warn("Failed to extract DG2 image for face matching", "error", imgErr)
