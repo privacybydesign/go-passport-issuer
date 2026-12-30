@@ -213,8 +213,8 @@ github.com/pkg/diff v0.0.0-20210226163009-20ebb0f2a09e/go.mod h1:pJLUxLENpZxwdsK
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
 github.com/privacybydesign/gabi v0.0.0-20261214083003-66bd2e1cab70 h1:j0n1T+mxENCiPwa96NJ2p9Au1PlTIpja1gQdB9ag+Lk=
 github.com/privacybydesign/gabi v0.0.0-20261214083003-66bd2e1cab70/go.mod h1:PFHj5uYgd7NW5o18K1TMuDGii6z1TKjOK1RY4/1c7v4=
-github.com/privacybydesign/gmrtd v1.14.1-0.20261230104433-24aaa33189ce h1:32AF4jq5Ck2nYkNKaEgzohL0josJC7s2m8oNIM9cVRM=
-github.com/privacybydesign/gmrtd v1.14.1-0.20261230104433-24aaa33189ce/go.mod h1:sZKfCvmK7AsHYyEb7MCJafOKdvI9+ha7PtsQa3R+xIQ=
+github.com/privacybydesign/gmrtd v1.17.0 h1:Axsfa1BVakFhIlD79+bJlyALkcTxo5f/VhDTz1k6+Ng=
+github.com/privacybydesign/gmrtd v1.17.0/go.mod h1:sZKfCvmK7AsHYyEb7MCJafOKdvI9+ha7PtsQa3R+xIQ=
 github.com/privacybydesign/irmago v1.7.2 h1:NTd4/FRyvb1+0cdFtdryg5PYCIhvyAA0VjkwlUzaY/k=
 github.com/privacybydesign/irmago v1.7.2/go.mod h1:iEhQGBkrzxpv8oqr+f47Dde8Z11zji4+watml0g4i9Q=
 github.com/redis/go-redis/v9 v9.24.1 h1:WZ9a1QO2mkLFLYyQ1IPFvS4xBuCuZy9eXtIxppdj/Z0=

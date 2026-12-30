@@ -115,4 +115,4 @@ require (
 // against future v2.7.x releases. Remove once cbeff is updated.
 replace gopkg.in/gographics/imagick.v2 => gopkg.in/gographics/imagick.v2 v2.6.4
 
-replace github.com/gmrtd/gmrtd => github.com/privacybydesign/gmrtd v1.14.1-0.20261230104433-24aaa33189ce
+replace github.com/gmrtd/gmrtd => github.com/privacybydesign/gmrtd v1.17.0
