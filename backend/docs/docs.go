@@ -21,6 +21,32 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/age-verification-config": {
+            "get": {
+                "description": "{\"enabled\": true} when age verification is on, 404 when it is off. The Yivi app offers proof of age only on that answer, so a passport issuer without this route, which answers unknown paths with its web page, counts as off.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Age Verification"
+                ],
+                "summary": "Age verification availability",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.AgeVerificationConfigResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "age verification is off",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "/face-capture-config": {
             "get": {
                 "description": "Returns the browser-reachable Regula Face API origin used by the /capture liveness page. The page runs the liveness session directly against that service, the same way the native Regula SDK does in the Play Store and App Store builds; only the resulting transaction ID is passed back to the app. Responds 404 when face verification is disabled, so the capture page cannot run liveness sessions no issuance will consume.",
@@ -371,6 +397,15 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "main.AgeVerificationConfigResponse": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "example": true
+                }
+            }
+        },
         "main.FaceCaptureConfigResponse": {
             "type": "object",
             "properties": {

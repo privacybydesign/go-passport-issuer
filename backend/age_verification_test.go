@@ -55,16 +55,20 @@ func (failingActiveValidator) ActivePassport(_ models.ValidationRequest, _ docum
 }
 
 func startAgeVerificationServer(t *testing.T, order *fakeCredentialIssuer, face FaceVerificationClient, dateOfBirth time.Time) TokenStorage {
-	return startAgeVerificationServerWithValidator(t, order, face, dateOfBirth, docWithPortraitValidator{})
+	return startAgeVerificationServerWithValidator(t, order, face, passportBornOn(dateOfBirth), docWithPortraitValidator{})
 }
 
-func startAgeVerificationServerWithValidator(t *testing.T, order *fakeCredentialIssuer, face FaceVerificationClient, dateOfBirth time.Time, validator DocumentValidator) TokenStorage {
+func passportBornOn(dateOfBirth time.Time) models.PassportData {
+	return models.PassportData{DocumentType: "P", DateOfBirth: dateOfBirth, DateOfExpiry: testDateOfExpiry}
+}
+
+func startAgeVerificationServerWithValidator(t *testing.T, order *fakeCredentialIssuer, face FaceVerificationClient, data models.PassportData, validator DocumentValidator) TokenStorage {
 	storage := NewInMemoryTokenStorage()
 	startTestServerWithState(t, &ServerState{
 		tokenStorage:           storage,
 		passportCertPool:       &cms.CombinedCertPool{},
 		documentValidator:      validator,
-		converter:              fakeConverter{passportData: &models.PassportData{DocumentType: "P", DateOfBirth: dateOfBirth}},
+		converter:              fakeConverter{passportData: &data},
 		faceVerificationClient: face,
 		credentialIssuer:       order,
 		ageVerification:        &ageverification.Config{CredentialConfigurationId: "eu.europa.ec.eudi.age_verification_mdoc"},
@@ -86,11 +90,13 @@ func ageRequest(t *testing.T) models.ValidationRequest {
 	return req
 }
 
-func TestAgeVerification_OffHasNoRoute(t *testing.T) {
+// Not the web page with 200: an app that still shows proof of age when the
+// switch goes off gets a clear error instead of a parse error.
+func TestAgeVerification_OffAnswersNotFound(t *testing.T) {
 	startTestServer(t, NewInMemoryTokenStorage())
-	_, body, _ := postJSON[map[string]any](t, ageVerificationUrl, ageRequest(t))
-	// Without the route the request falls through to the page handler.
-	require.NotContains(t, string(body), "tx_code")
+	resp, body, _ := postJSON[map[string]any](t, ageVerificationUrl, ageRequest(t))
+	mustStatus(t, resp, http.StatusNotFound, body)
+	require.Equal(t, "age verification is off\n", string(body))
 }
 
 func TestAgeVerification_ReturnsOfferAndUsesSessionOnce(t *testing.T) {
@@ -136,6 +142,18 @@ func TestAgeVerification_UnderEighteenOrdersFalse(t *testing.T) {
 	require.Len(t, order.claims, 13)
 }
 
+func TestAgeVerification_ExpiredDocumentOrdersNothing(t *testing.T) {
+	order := &fakeCredentialIssuer{}
+	expired := passportBornOn(time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC))
+	expired.DateOfExpiry = time.Now().AddDate(0, 0, -2)
+	startAgeVerificationServerWithValidator(t, order, matchingFace(), expired, docWithPortraitValidator{})
+
+	resp, body, _ := postJSON[map[string]any](t, ageVerificationUrl, ageRequest(t))
+	mustStatus(t, resp, http.StatusBadRequest, body)
+	require.Equal(t, ErrorDocumentExpired, string(body))
+	require.False(t, order.called)
+}
+
 func TestAgeVerification_FaceMismatchOrdersNothing(t *testing.T) {
 	order := &fakeCredentialIssuer{}
 	face := &fakeFaceClient{
@@ -173,7 +191,7 @@ func TestAgeVerification_FailedChipCheckOrdersNothing(t *testing.T) {
 	for name, validator := range map[string]DocumentValidator{"PA": failingPassiveValidator{}, "AA": failingActiveValidator{}} {
 		t.Run(name, func(t *testing.T) {
 			order := &fakeCredentialIssuer{}
-			startAgeVerificationServerWithValidator(t, order, matchingFace(), time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC), validator)
+			startAgeVerificationServerWithValidator(t, order, matchingFace(), passportBornOn(time.Date(1990, 1, 1, 0, 0, 0, 0, time.UTC)), validator)
 
 			resp, body, _ := postJSON[map[string]any](t, ageVerificationUrl, ageRequest(t))
 			mustStatus(t, resp, http.StatusBadRequest, body)
